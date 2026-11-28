@@ -34,10 +34,11 @@ These parts in `backend/scripts/video-factory/assets/voice/` speak an earlier li
 | `explain-18-near-the-target-4` | Target needed to pass every evaluation |
 | `explain-19-trailing-floor-2` | What most firms do after a breach |
 | `explain-19-trailing-floor-4` and `-5` | Trailing floor that never moves down |
+| `explain-02-consistency-rule-4` | Consistency rule described as capping one day's share on every account. New line: "Some prop firm accounts have consistency rules that limit how much of your total profit can come from a single trading day." |
 | `explain-08-edge-score-4` and `-5` | Edge Score wording changed after recording |
 | `daily-02-orb-setup-1` | Reports wording changed after recording |
 
-"After the trade" videos affected: after-01 plays beat 4 in place of beat 7; after-19 plays beat 6 in place of beat 2; after-06 and after-hook-01 are held, because no accurate recorded teaching line is left for them. 19 videos are offered.
+"After the trade" videos affected: after-01 plays beat 4 in place of beat 7; after-19 plays beat 6 in place of beat 2; after-06 and after-hook-01 are held, because no accurate recorded teaching line is left for them. explain-02 is held; its cut (after-hook-04) never plays beat 4 and stays offered. 19 videos are offered.
 
 ## The order
 
@@ -109,7 +110,7 @@ The firm's consistency cap is 40%. [pause]
 
 So that day is over the cap. [pause]
 
-A consistency rule caps how much of your total profit any single day is allowed to make. [pause]
+Some prop firm accounts have consistency rules that limit how much of your total profit can come from a single trading day. [pause]
 
 Firms use it to tell steady trading apart from one big day that carried the account. [pause]
 

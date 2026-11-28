@@ -394,7 +394,7 @@ export const PILOT_4: ScenePlan = {
       variationId: P4,
       first: true,
       narration: "Your best day can block your payout.",
-      takeaway: "A consistency cap limits how much of your profit one day can be.",
+      takeaway: "Some prop firm accounts have consistency rules that limit how much of your total profit can come from a single trading day.",
       assetId: P4_REC,
       crop: { x: 38, y: 196, w: 1004, h: 868 },
       headline: "Your best day can block your payout.",
@@ -423,7 +423,7 @@ export const PILOT_4: ScenePlan = {
     scene({
       sceneId: "p4-s3-qualify",
       variationId: P4,
-      narration: "This is a sample account, and every firm writes its consistency rule a little differently. Check yours.",
+      narration: "Sample account here. Some prop firm accounts have consistency rules that limit how much of your total profit can come from a single trading day.",
       takeaway: "Confirm the rule in your own firm's agreement.",
       headline: "Sample account. Rules vary by firm.",
       caption: "Check the exact rule in your firm's agreement.",
@@ -1681,7 +1681,7 @@ export const PILOT_ANGLES: ScenePlan[] = [
     scenes: [
       { narration: "Health score 80. Payout still at risk.", headline: "Health: 80 out of 100", caption: "Healthy, with one problem.", takeaway: "A good score can still hide a payout problem." },
       { narration: "The most important action: one day is 46% of total profit, and this firm caps it at 40%.", headline: "One day: 46% of profit", caption: "This firm's cap is 40%.", takeaway: "The flag names the day's share and the cap." },
-      { narration: "Sample account here. Every firm writes its consistency rule differently, so read yours.", headline: "Every firm writes it differently", caption: "Read your own firm's consistency rule.", takeaway: "Confirm the rule in your own agreement." },
+      { narration: "Sample account here. Some prop firm accounts have consistency rules that limit how much of your total profit can come from a single trading day.", headline: "Limits vary by account.", caption: "Read your own firm's consistency rule.", takeaway: "Confirm the rule in your own agreement." },
       { narration: "Check your best day before you request a payout.", headline: "Check your best day.", caption: "Before you request a payout.", takeaway: "Catch the cap before the request." },
     ],
     captionBody: "An account can look healthy and still be over a consistency cap. Demo data, so check your own firm's rule.",

@@ -104,7 +104,7 @@ export const STRATEGY_HOOKS: readonly StrategyHook[] = [
     explainer: "explain-02-consistency-rule",
     chartFrom: "demand-zone",
     headline: "1 big profit day. Payout at risk?",
-    caption: "Some firms cap how much profit one day can hold. Check yours.",
+    caption: "Limits vary by account.",
     say: "One big profit day can look great, but does it affect your payout eligibility under your firm's rule?",
     recorded: true,
   },

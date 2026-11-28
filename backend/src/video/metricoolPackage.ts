@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseVideoRenderMetadata, type VideoRenderMetadataJson } from "./videoStatusHandlers.js";
 import { youtubeNextAllowedAt } from "../posting/postingPlan.js";
 import { containsUnverifiedClaim } from "../content/xReplyGuardrails.js";
-import { retiredVideoProblems, storedPlanRef, type StoredPlanRef } from "./retiredVideoClaims.js";
+import { RETIRED_VIDEO_NOTICE, retiredVideoProblems, storedPlanRef, type StoredPlanRef } from "./retiredVideoClaims.js";
 
 /**
  * The Metricool package for one finished render (team decision 2026-11-14, Claude + ChatGPT; Metricool posting policy,
@@ -107,7 +107,7 @@ export function buildMetricoolPackage(input: {
   });
   const retired = retiredVideoProblems(input.motionScenePlan ?? null, claimTexts.map(([, text]) => text));
   const checks = [
-    { check: retired.length ? `Made before an accuracy correction, do not post: ${retired.join("; ")}` : "Not made from a held or since-corrected script", ok: retired.length === 0 },
+    { check: retired.length ? `${RETIRED_VIDEO_NOTICE} Made before an accuracy correction, do not post: ${retired.join("; ")}` : "Not made from a held or since-corrected script", ok: retired.length === 0 },
     { check: claimProblems.length ? `No claims Fillbook cannot support: ${claimProblems.join("; ")}` : "No claims Fillbook cannot support (real-time sync, funded or payout promises, risk-free, partnership)", ok: claimProblems.length === 0 },
     { check: "TikTok caption says the figures are demo data", ok: /demo (account )?data|sample/i.test(m.tiktokCaption) },
     { check: "YouTube description says the figures are demo data", ok: /demo data|sample (fillbook )?account/i.test(m.youtubeDescription) },

@@ -43,7 +43,7 @@ describe("search-style YouTube description", () => {
   const d = youtubeSearchDescription("One day made 46% of the profit", "A sample account's Account Health: one day against the firm's consistency cap", "@fillbookhq");
 
   it("opens with the explainer, not the disclaimer", () => {
-    expect(d.startsWith("Many prop firms cap")).toBe(true);
+    expect(d.startsWith("Some prop firm accounts have consistency rules")).toBe(true);
   });
 
   it("still says the numbers are demo data, and ends with the handle", () => {

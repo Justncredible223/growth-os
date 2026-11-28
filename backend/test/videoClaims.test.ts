@@ -9,10 +9,11 @@ import { buildVideoScriptFromScenePlan } from "../src/content/videoScriptWriter"
 import { CORRECTED_PLAN_IDS, RETIRED_CAPTION_SENTENCES, retiredVideoProblems } from "../src/video/retiredVideoClaims";
 import { resolveMotionScenePlan } from "../scripts/video-factory/motionCatalog";
 import { findSuppliedVoice } from "../scripts/video-factory/suppliedVoice";
-import { buildMetricoolPackage } from "../src/video/metricoolPackage";
+import { buildMetricoolPackage, metricoolPackageText } from "../src/video/metricoolPackage";
 import { buildPostingPlan, type PlanVideo } from "../src/posting/postingPlan";
 import { loadPostingPlan } from "../src/posting/postingRepository";
 import { describeTodaysVideo } from "../src/video/todaysVideo";
+import { listVideoRenderStatuses } from "../src/video/videoStatusHandlers";
 import { FakeSupabaseClient, asSupabase } from "./helpers/fakeSupabase";
 
 const planOf = (id: string) => MOTION_SCENE_PLANS.find((p) => p.planId === id)!;
@@ -35,6 +36,10 @@ const RETIRED_CLAIMS: RegExp[] = [
   /(?:only|always) (?:moves?|goes) up\b/i,
   /floor follows your (?:peak|best balance)/i,
   /floor is set by (?:the|a|an) (?:account's )?(?:own )?peak/i,
+  /(?:many|some)(?: [w-]+)? firms cap/i,
+  /consistency (?:rule|cap) (?:caps|limits) (?:how much|one day)/i,
+  /rule caps how much of the total profit/i,
+  /every firm writes/i,
 ];
 
 describe("retired claims (2026-11-28)", () => {
@@ -59,6 +64,7 @@ describe("held videos", () => {
       "after-hook-01-drawdown-vs-loss-limit",
       "daily-02-orb-setup",
       "explain-01-copy-trading-risk",
+      "explain-02-consistency-rule",
       "explain-06-drawdown-vs-loss-limit",
       "explain-08-edge-score",
       "explain-13-profit-target",
@@ -178,6 +184,84 @@ describe("a retired video is never offered as next to post", () => {
       startOfToday: "2026-11-29T07:00:00Z",
     });
     expect(card).toMatchObject({ state: "none", headline: "Do not post this video" });
+  });
+});
+
+describe("the consistency sentence", () => {
+  const APPROVED = "Some prop firm accounts have consistency rules that limit how much of your total profit can come from a single trading day.";
+
+  it("replaces the old family in the explainer's narration and topic and in the search description", () => {
+    const explainer = planOf("explain-02-consistency-rule");
+    expect(explainer.scenes[3]!.narration).toBe(APPROVED);
+    expect(explainer.topic).toBe(APPROVED);
+    expect(SEARCH_TOPICS.find((t) => t.id === "consistency")!.explainer).toBe(APPROVED);
+    expect(planOf("pilot-4-best-day-blocks-payout").scenes[2]!.narration).toContain(APPROVED);
+    expect(planOf("pilot-4-best-day-blocks-payout--b").scenes[2]!.narration).toContain(APPROVED);
+  });
+
+  it("holds the explainer for its old recording but keeps the cut that never plays it", () => {
+    expect(heldReason(planOf("explain-02-consistency-rule"))).toMatch(/explain-02-consistency-rule-4/);
+    expect(heldReason(planOf("after-hook-04-consistency-rule"))).toBeNull();
+    expect(OFFERED_DAILY_CONCEPT_IDS).toContain("after-hook-04-consistency-rule");
+  });
+
+  it("flags older videos by plan version and by either old description sentence", () => {
+    for (const id of ["explain-02-consistency-rule", "after-hook-04-consistency-rule", "pilot-4-best-day-blocks-payout", "pilot-4-best-day-blocks-payout--b"]) {
+      expect(retiredVideoProblems({ scenePlanId: id, scenePlanHash: "0".repeat(64) }, []).length, id).toBeGreaterThan(0);
+    }
+    for (const old of ["Many prop firms cap how much of your total profit a single day can make. More.", "Some firms cap how much profit one day can hold. Check yours."]) {
+      expect(retiredVideoProblems(null, [old]), old).toHaveLength(1);
+    }
+  });
+});
+
+describe("Video Status, where a video can be downloaded by hand", () => {
+  const NOTICE = "Retired — contains outdated claims. Do not publish.";
+  const current = buildVideoScriptFromScenePlan(planOf("after-19-trailing-floor"));
+  const old = { ...current, motionScenePlan: { scenePlanId: "after-19-trailing-floor", scenePlanHash: "0".repeat(64) } };
+  const render = (n: number, status = "ready") => ({ id: `r-${n}`, campaign_asset_id: `a-${n}`, status, storage_path: `p-${n}.mp4`, thumbnail_path: null, error: "left over", created_at: `2026-11-2${n}T00:00:00Z`, updated_at: `2026-11-2${n}T00:00:00Z` });
+  const withStorage = (fake: FakeSupabaseClient) =>
+    Object.assign(asSupabase(fake), { storage: { from: () => ({ createSignedUrl: async (path: string) => ({ data: { signedUrl: `https://example.test/${path}` }, error: null }) }) } });
+
+  it("carries the exact notice on a retired ready video, also where the installed app reads it, and keeps the link", async () => {
+    const fake = new FakeSupabaseClient({
+      video_renders: [render(1), render(2), render(3, "failed")],
+      content_versions: [
+        { campaign_asset_id: "a-1", version: 1, metadata: { videoScript: old } },
+        { campaign_asset_id: "a-2", version: 1, metadata: { videoScript: old } },
+        { campaign_asset_id: "a-2", version: 2, metadata: { videoScript: current } },
+        { campaign_asset_id: "a-3", version: 1, metadata: { videoScript: old } },
+      ],
+      campaign_assets: [],
+      video_posts: [],
+    });
+    const byId = new Map((await listVideoRenderStatuses(withStorage(fake))).map((i) => [i.id, i]));
+    expect(byId.get("r-1")).toMatchObject({ retiredNotice: NOTICE, error: NOTICE, downloadUrl: "https://example.test/p-1.mp4" });
+    expect(byId.get("r-2")).toMatchObject({ retiredNotice: null, error: null, downloadUrl: "https://example.test/p-2.mp4" });
+    expect(byId.get("r-3")).toMatchObject({ retiredNotice: null, error: "left over" });
+  });
+
+  it("gives no download link when the scripts cannot be read, rather than one with no notice", async () => {
+    const fake = new FakeSupabaseClient({ video_renders: [render(1)], campaign_assets: [], video_posts: [] });
+    const client = withStorage(fake);
+    const from = client.from.bind(client);
+    const failing = { select: () => failing, in: () => failing, order: async () => ({ data: null, error: { message: "boom" } }) };
+    Object.assign(client, { from: (table: string) => (table === "content_versions" ? failing : from(table as never)) });
+    const [item] = await listVideoRenderStatuses(client);
+    expect(item).toMatchObject({ downloadUrl: null, retiredNotice: null });
+  });
+
+  it("puts the notice in the copied Metricool package, which carries a media link", () => {
+    const pkg = buildMetricoolPackage({
+      videoRenderId: "r-1",
+      sha256: "a".repeat(64),
+      durationSeconds: 20,
+      metadata: { youtubeTitle: "T", youtubeDescription: "Demo data.", tiktokCaption: "Demo data.", instagramCaption: null, hashtags: [], disclosureCta: null, youtubeThumbnailConcept: null, pinnedComment: "x" },
+      mediaUrl: "https://example.test/v.mp4",
+      mediaUrlExpiresAt: "2026-11-29T00:00:00.000Z",
+      motionScenePlan: old.motionScenePlan,
+    });
+    expect(metricoolPackageText(pkg)).toContain(`CHECKS FAILED, do not queue: ${NOTICE}`);
   });
 });
 

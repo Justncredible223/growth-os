@@ -1010,6 +1010,7 @@ class NetworkGrowthOsRepository(
         }?.filterNotNull() ?: emptyList(),
         conceptTitle = optStringOrNull("conceptTitle"),
         conceptDay = if (isNull("conceptDay")) null else optInt("conceptDay", 0).takeIf { it > 0 },
+        retiredNotice = optStringOrNull("retiredNotice"),
     )
 
     // Folded into /api/approvals (?resource=video-status) -- same

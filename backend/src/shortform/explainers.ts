@@ -29,7 +29,8 @@ export const EXPLAINER_VOICE = "Jessica Anne Bogart - A VO Professional; now clo
  *
  * 2026-11-28, claims the recording still speaks: "most firms close the account" (explain-19-2); two limits or a daily loss limit on
  * every account (explain-01-5 and -7, explain-06-4 to -7, after-hook-01); a profit target needed for every payout or pass
- * (explain-13-4, explain-18-4); a trailing floor that never moves down (explain-19-4, and -5 which follows from it).
+ * (explain-13-4, explain-18-4); a trailing floor that never moves down (explain-19-4, and -5 which follows from it); a consistency
+ * rule described as capping one day's share on every account (explain-02-4).
  * Wording changed after recording (found by comparing the text at each file's commit with today's): explain-08-4 and -5, daily-02-1.
  */
 export const STALE_VOICE_PARTS: readonly string[] = [
@@ -37,6 +38,7 @@ export const STALE_VOICE_PARTS: readonly string[] = [
   "daily-02-orb-setup-1",
   "explain-01-copy-trading-risk-5",
   "explain-01-copy-trading-risk-7",
+  "explain-02-consistency-rule-4",
   "explain-06-drawdown-vs-loss-limit-4",
   "explain-06-drawdown-vs-loss-limit-5",
   "explain-06-drawdown-vs-loss-limit-6",
@@ -185,9 +187,9 @@ export const EXPLAINERS: readonly ExplainerInput[] = [
     view: "Fillbook replays your trades against firm rules.",
     source: "fresh-03-one-day-46",
     title: "The consistency rule: when your best day is too big",
-    topic: "A prop firm consistency rule caps how much of the total profit one day can make",
+    topic: "Some prop firm accounts have consistency rules that limit how much of your total profit can come from a single trading day.",
     teach: [
-      { headline: "One day can't be the whole month.", caption: "A consistency rule caps one day's share of your total profit.", say: "A consistency rule caps how much of your total profit any single day is allowed to make.", take: "A consistency rule caps one day's share of profit." },
+      { headline: "Limits vary by account.", caption: "Payout rules vary by account.", say: "Some prop firm accounts have consistency rules that limit how much of your total profit can come from a single trading day.", take: "Some prop firm accounts have consistency rules that limit how much of your total profit can come from a single trading day." },
       { headline: "Why firms use it.", caption: "It separates steady trading from one lucky day.", say: "Firms use it to tell steady trading apart from one big day that carried the account.", take: "The rule looks for steady results." },
       { headline: "The trap: one huge day.", caption: "A big win can push one day over the cap even when the account is up.", say: "The trap is one huge day, because it can push that day over the cap even while the account is profitable.", take: "A big day can break the rule." },
       { headline: "Know your cap before you scale.", caption: "Divide your best day by total profit and compare it with your firm's cap.", say: "Divide your best day by your total profit and compare it with your firm's cap.", take: "Check your best day's share against the cap." },

@@ -34,7 +34,7 @@ export const SEARCH_TOPICS: readonly SearchTopic[] = [
     phrase: "Prop firm consistency rule explained",
     short: "Consistency rule",
     tags: ["PropFirm", "ConsistencyRule", "FundedTrader"],
-    explainer: "Many prop firms cap how much of your total profit a single day can make. One big day can hold up a payout even on a profitable account.",
+    explainer: "Some prop firm accounts have consistency rules that limit how much of your total profit can come from a single trading day.",
   },
   {
     id: "retake",

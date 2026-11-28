@@ -8,6 +8,7 @@ import { MANUAL_MOTION_CONCEPT_TITLE_PREFIX } from "../opportunities/manualMotio
 import { MAX_VIDEO_RENDERS_PER_MONTH, MAX_VIDEO_RENDERS_PER_DAY } from "./videoRenderEligibility.js";
 import { RETENTION_MARKER, removeRenderSafely } from "./videoRenderRetention.js";
 import { durableRenderCapReason } from "./durableRenderCaps.js";
+import { RETIRED_VIDEO_NOTICE, storedVideoProblems } from "./retiredVideoClaims.js";
 
 /**
  * The platform-specific publishing metadata generated alongside the video
@@ -48,6 +49,8 @@ export interface VideoRenderStatusJson {
   conceptTitle: string | null;
   /** Its day in the fixed daily order (1-30). */
   conceptDay: number | null;
+  /** RETIRED_VIDEO_NOTICE for a ready video made before an accuracy correction (retiredVideoClaims.ts), else null. Its download link stays. */
+  retiredNotice: string | null;
   /** The real external URL the owner pasted back in after manually posting this video (see setPublishedUrl) -- null until they do. Never inferred/guessed. */
   publishedUrl: string | null;
 }
@@ -120,19 +123,24 @@ export async function listVideoRenderStatuses(client: SupabaseClient, limit = 50
   // list (same tolerance already applied to signed-URL minting below), it
   // just leaves videoMetadata null for every row this call.
   const metadataByAssetId = new Map<string, VideoRenderMetadataJson | null>();
+  const retiredAssetIds = new Set<string>();
+  // False when the scripts could not be read: no video can then be shown as current, so no download link is given this time.
+  let accuracyChecked = true;
   const assetIds = [...new Set(rows.map((r) => r.campaign_asset_id))];
   if (assetIds.length > 0) {
-    const { data: versions } = await client
+    const { data: versions, error: versionsError } = await client
       .from("content_versions")
       .select("campaign_asset_id, metadata, version")
       .in("campaign_asset_id", assetIds)
       .order("version", { ascending: false });
+    accuracyChecked = !versionsError;
     for (const v of (versions ?? []) as Array<{ campaign_asset_id: string; metadata: unknown }>) {
       // Rows arrive ordered by version desc -- the first one seen per
       // asset id is its latest version, so a later (older) row for the
       // same asset is skipped rather than overwriting it.
       if (metadataByAssetId.has(v.campaign_asset_id)) continue;
       metadataByAssetId.set(v.campaign_asset_id, parseVideoRenderMetadata(v.metadata, v.campaign_asset_id));
+      if (storedVideoProblems(v.metadata).length > 0) retiredAssetIds.add(v.campaign_asset_id);
     }
   }
 
@@ -177,19 +185,22 @@ export async function listVideoRenderStatuses(client: SupabaseClient, limit = 50
         const { data: signedThumb } = await client.storage.from(STORAGE_BUCKET).createSignedUrl(row.thumbnail_path, SIGNED_URL_TTL_SECONDS);
         thumbnailDownloadUrl = signedThumb?.signedUrl ?? null;
       }
+      const retiredNotice = row.status === "ready" && retiredAssetIds.has(row.campaign_asset_id) ? RETIRED_VIDEO_NOTICE : null;
       return {
         id: row.id,
         campaignAssetId: row.campaign_asset_id,
         status: row.status,
         storagePath: row.storage_path,
-        downloadUrl,
+        downloadUrl: accuracyChecked ? downloadUrl : null,
         thumbnailDownloadUrl,
+        retiredNotice,
         durationSeconds: row.duration_seconds,
         // A 'ready' render's error field is always stale (left over from a
         // prior failed attempt before the render eventually succeeded) --
         // suppress it so the app never shows a red error banner on a
-        // successfully rendered video.
-        error: row.status === "ready" ? null : row.error,
+        // successfully rendered video. The one thing a ready card does carry here is the retired notice, because the app
+        // already installed shows this field and does not know retiredNotice.
+        error: row.status === "ready" ? retiredNotice : row.error,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
         videoMetadata: metadataByAssetId.get(row.campaign_asset_id) ?? null,

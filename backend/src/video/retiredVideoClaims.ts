@@ -7,18 +7,26 @@ import { computeScenePlanHash } from "../shortform/scenePlan.js";
  * Marks videos made before the 2026-11-28 accuracy corrections as unsuitable for posting. Used by:
  *   the posting package (metricoolPackage.ts), whose failed check reads "CHECKS FAILED, do not queue";
  *   the posting plan (postingRepository.ts) and Home's video card (todaysVideo.ts), which never offer such a video as next to post;
- *   the YouTube and TikTok draft jobs (youtubePublishJob.ts, tiktokPublishJob.ts), which fail before any upload.
- * Nothing stored is changed or deleted, and a file the owner downloads by hand from Video Status is not covered.
+ *   the YouTube and TikTok draft jobs (youtubePublishJob.ts, tiktokPublishJob.ts), which fail before any upload;
+ *   Video Status (videoStatusHandlers.ts and the Android screen), where a download by hand stays possible and carries
+ *   RETIRED_VIDEO_NOTICE.
+ * Nothing stored is changed or deleted.
  */
+
+/** Shown wherever a retired video can still be downloaded by hand. The wording is fixed (ruling APP-FUNNEL3-1128-REPLY). */
+export const RETIRED_VIDEO_NOTICE = "Retired — contains outdated claims. Do not publish.";
 
 /** Plans whose picture or sound was corrected: a video made from any other version of one of these still carries the old claim. */
 export const CORRECTED_PLAN_IDS: readonly string[] = [
+  "pilot-4-best-day-blocks-payout",
+  "pilot-4-best-day-blocks-payout--b",
   "pilot-19-story-a",
   "pilot-20-story-a",
   "pilot-20-the-floor-doesnt-come-back-down",
   "pilot-21-story-a",
   "fresh-05-below-the-floor",
   "explain-01-copy-trading-risk",
+  "explain-02-consistency-rule",
   "explain-06-drawdown-vs-loss-limit",
   "explain-13-profit-target",
   "explain-18-near-the-target",
@@ -28,6 +36,7 @@ export const CORRECTED_PLAN_IDS: readonly string[] = [
   "after-06-drawdown-vs-loss-limit",
   "after-19-trailing-floor",
   "after-hook-01-drawdown-vs-loss-limit",
+  "after-hook-04-consistency-rule",
 ];
 
 /** Description sentences that were replaced. Stored captions are not rewritten, so an older one may still carry them. */
@@ -38,6 +47,8 @@ export const RETIRED_CAPTION_SENTENCES: readonly string[] = [
   "A trailing drawdown floor follows your best balance",
   "A trailing floor is set by the account's own peak",
   "A prop account can have two limits at once",
+  "Many prop firms cap how much of your total profit a single day can make",
+  "Some firms cap how much profit one day can hold",
 ];
 
 export interface StoredPlanRef {
