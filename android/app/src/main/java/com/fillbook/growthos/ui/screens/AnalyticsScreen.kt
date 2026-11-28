@@ -168,6 +168,20 @@ fun AnalyticsScreen(repo: GrowthOsRepository) {
 /** An ISO time from the server as "2026-11-28 14:05 UTC". */
 private fun shortTime(iso: String): String = iso.take(16).replace('T', ' ') + " UTC"
 
+/** The two later funnel stages as the server that sent them means them. */
+internal data class LaterStageWords(val activatedTile: String, val subscriptionsTile: String, val activatedChannel: String, val subscriptionsChannel: String)
+
+/**
+ * "First trade" and "subscriptions started" are what a v2 server counts. A server without the v2-only firstTradeCohort field
+ * counts something else under the same keys, so it keeps the older words.
+ */
+internal fun laterStageWords(cohort: com.fillbook.growthos.data.FirstTradeCohort?): LaterStageWords =
+    if (cohort != null) {
+        LaterStageWords("Activated (first trade)", "Subscriptions started (not reconciled)", "activated (first trade)", "subscriptions started")
+    } else {
+        LaterStageWords("Activated", "First paid", "activated", "paid")
+    }
+
 @Composable
 private fun GrowthLoopSection(growthLoop: com.fillbook.growthos.data.GrowthLoopSummary?) {
     GrowthCard {
@@ -218,9 +232,10 @@ private fun GrowthLoopSection(growthLoop: com.fillbook.growthos.data.GrowthLoopS
             MetricTile("Onboarding completed", funnelValue(growthLoop.onboardingCompleted), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(10.dp))
+        val stageWords = laterStageWords(growthLoop.firstTradeCohort)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricTile("Activated (first trade)", funnelValue(growthLoop.activated), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
-            MetricTile("Subscriptions started (not reconciled)", funnelValue(growthLoop.firstPaidConversions), Icons.Filled.Payments, modifier = Modifier.weight(1f))
+            MetricTile(stageWords.activatedTile, funnelValue(growthLoop.activated), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
+            MetricTile(stageWords.subscriptionsTile, funnelValue(growthLoop.firstPaidConversions), Icons.Filled.Payments, modifier = Modifier.weight(1f))
         }
         growthLoop.subscriptionsStartedNote?.let {
             Spacer(Modifier.height(4.dp))
@@ -247,7 +262,7 @@ private fun GrowthLoopSection(growthLoop: com.fillbook.growthos.data.GrowthLoopS
                 Text(
                     "${ch.channel}: ${ch.publishedContentCount} published" +
                         if (growthLoop.funnelConnected) {
-                            ", ${ch.signups} registrations, ${ch.activated} activated (first trade), ${ch.firstPaidConversions} subscriptions started"
+                            ", ${ch.signups} registrations, ${ch.activated} ${stageWords.activatedChannel}, ${ch.firstPaidConversions} ${stageWords.subscriptionsChannel}"
                         } else {
                             ""
                         },

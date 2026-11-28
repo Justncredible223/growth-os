@@ -141,6 +141,12 @@ describe("Fillbook funnel webhook, synthetic payloads", () => {
     ["an unreadable time", v2("signup", ADA, { occurred_at: "yesterday" })],
     ["an impossible time", v2("signup", ADA, { occurred_at: "2026-13-45T99:00:00Z" })],
     ["a numeric time", v2("signup", ADA, { occurred_at: 1764300000 })],
+    ["30 February", v2("signup", ADA, { occurred_at: "2026-02-30T00:00:00Z" })],
+    ["29 February outside a leap year", v2("signup", ADA, { occurred_at: "2026-02-29T00:00:00+00:00" })],
+    ["31 April", v2("signup", ADA, { occurred_at: "2026-04-31T12:00:00.123456+00:00" })],
+    ["day zero", v2("signup", ADA, { occurred_at: "2026-04-00T12:00:00Z" })],
+    ["hour 24", v2("signup", ADA, { occurred_at: "2026-04-30T24:00:00Z" })],
+    ["an impossible time on a legacy payload", { ...v2("signup"), external_event_id: null, occurred_at: "2026-02-30T00:00:00Z" }],
     ["a v2 id with no time", v2("signup", ADA, { occurred_at: null })],
     ["a v2 id with no subject hash", v2("signup", ADA, { subject_hash: null })],
     ["a v2 id for another stage", v2("signup", ADA, { external_event_id: `first_trade:${ADA}` })],
@@ -174,6 +180,14 @@ describe("Fillbook funnel webhook, synthetic payloads", () => {
     const s = await report();
     expect(s.funnelConnectionStatus).toBe("not_yet_connected");
     expect(s.signups).toBe(0);
+  });
+
+  it("accepts real calendar times in the forms Fillbook sends", async () => {
+    const times = ["2026-11-27T10:15:30.123456+00:00", "2028-02-29T23:59:59.999999+00:00", "2026-11-30T00:00:00Z", "2026-12-31 23:59:59+00", "2026-11-27T10:15-07:00"];
+    for (const [i, occurred_at] of times.entries()) {
+      expect((await post(v2("signup", subjectHash(`synthetic-user-${i}`), { occurred_at }))).status, occurred_at).toBe(200);
+    }
+    expect(db.rows.map((r) => r.occurred_at)).toEqual(times);
   });
 
   it("recovers from a failed write: the retry is stored once and later runs are duplicates", async () => {

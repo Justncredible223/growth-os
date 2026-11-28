@@ -1,4 +1,4 @@
-import { UNKNOWN_SOURCE, isV2Row, normalizeChannel } from "./funnelContract.js";
+import { UNKNOWN_SOURCE, isSubjectHash, isV2Row, normalizeChannel } from "./funnelContract.js";
 
 /**
  * "Published content -> customer outcomes" growth loop (2026-09-18),
@@ -27,7 +27,9 @@ import { UNKNOWN_SOURCE, isV2Row, normalizeChannel } from "./funnelContract.js";
  *    registrations, "activated" is a first trade, "onboardingCompleted" is
  *    the checklist and never a trade, and "firstPaidConversions" is
  *    subscriptions STARTED: not reconciled, maybe a trial, never "paid".
- *    Legacy rows stay stored and are not counted.
+ *    Legacy rows stay stored and are not counted. Their one use: a v2
+ *    occurrence is not new when an earlier legacy row has the same subject
+ *    hash and stage, so it is left out of the window and the cohort.
  *  - A person's channel is the source on their sign-up row. No source is
  *    shown as "Unknown source", never dropped, never added to a channel.
  *  - Unknown is not zero. "not_yet_connected" (no v2 row ever) and
@@ -166,6 +168,19 @@ function firstOccurrences(rows: readonly GrowthLoopConversionRow[]): Map<string,
   return first;
 }
 
+/** The earliest legacy time per person and stage, for the legacy rows that carry a subject hash and a readable time. */
+function legacyFirstTimes(rows: readonly GrowthLoopConversionRow[]): Map<string, number> {
+  const first = new Map<string, number>();
+  for (const row of rows) {
+    const at = Date.parse(row.occurredAt);
+    if (isV2Row(row) || !isSubjectHash(row.subjectHash) || !Number.isFinite(at)) continue;
+    const key = `${row.eventType}:${row.subjectHash}`;
+    const seen = first.get(key);
+    if (seen === undefined || at < seen) first.set(key, at);
+  }
+  return first;
+}
+
 function latestReceived(rows: readonly GrowthLoopConversionRow[]): string | null {
   let latest: number | null = null;
   for (const row of rows) {
@@ -184,9 +199,13 @@ export function computeGrowthLoopSummary(input: GrowthLoopInput): GrowthLoopSumm
   const occurrences = [...people.values()];
   const connected = occurrences.length > 0;
 
+  // Something a legacy row already recorded earlier is not new. It still counts as the sync delivering (connected, since).
+  const legacy = legacyFirstTimes(rows);
+  const newOccurrences = occurrences.filter((o) => !((legacy.get(`${o.eventType}:${o.subjectHash}`) ?? Infinity) < o.at));
+
   const now = input.now.getTime();
   const windowStart = now - input.windowDays * DAY_MS;
-  const inWindow = occurrences.filter((o) => o.at >= windowStart && o.at <= now + CLOCK_SKEW_MS);
+  const inWindow = newOccurrences.filter((o) => o.at >= windowStart && o.at <= now + CLOCK_SKEW_MS);
 
   const totals = noCounts();
   const unknownSource = noCounts();
@@ -213,7 +232,7 @@ export function computeGrowthLoopSummary(input: GrowthLoopInput): GrowthLoopSumm
       ...(channelCounts.get(channel) ?? noCounts()),
     }));
 
-  const matured = occurrences.filter((o) => o.eventType === "signup" && o.at <= now - COHORT_DAYS * DAY_MS);
+  const matured = newOccurrences.filter((o) => o.eventType === "signup" && o.at <= now - COHORT_DAYS * DAY_MS);
   const withFirstTrade = matured.filter((signup) => {
     const trade = people.get(`first_trade:${signup.subjectHash}`);
     return trade !== undefined && trade.at - signup.at <= COHORT_DAYS * DAY_MS;

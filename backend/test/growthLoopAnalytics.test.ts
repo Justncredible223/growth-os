@@ -80,6 +80,34 @@ describe("computeGrowthLoopSummary", () => {
   });
 });
 
+describe("what a legacy row already recorded is not new", () => {
+  const legacy = (eventType: string, n: number, ageDays: number) => row(eventType, n, ageDays, "x", { externalEventId: `legacy-${eventType}-${n}-${ageDays}` });
+
+  it("leaves a v2 occurrence out when an earlier legacy row has the same person and stage", () => {
+    const result = summarize([legacy("signup", 1, 40), row("signup", 1, 2, "x"), row("signup", 2, 2, "x")]);
+    expect(result.signups).toBe(1);
+    expect(result.byChannel).toMatchObject([{ channel: "x", signups: 1 }]);
+    expect(homeAttribution(result).signupsLast7Days).toBe(1);
+  });
+
+  it("counts it when the legacy row is for another stage or person, is later, or has the same time", () => {
+    const result = summarize([
+      legacy("signup", 1, 40), row("first_trade", 1, 2),
+      legacy("signup", 9, 40), row("signup", 2, 2),
+      row("signup", 3, 3), legacy("signup", 3, 1),
+      row("signup", 4, 2), legacy("signup", 4, 2),
+    ]);
+    expect(counts(result)).toEqual([3, 0, 1, 0]);
+  });
+
+  it("never adds a legacy row to a total, and keeps a repeat out of the first-trade cohort", () => {
+    const result = summarize([legacy("signup", 1, 40), row("signup", 1, 20), legacy("first_trade", 5, 2)]);
+    expect(counts(result)).toEqual([0, 0, 0, 0]);
+    expect(result.firstTradeCohort.maturedRegistrations).toBe(0);
+    expect(result.funnelConnectionStatus).toBe("connected");
+  });
+});
+
 describe("unknown is not zero", () => {
   it("is not connected until a v2 row exists, even with legacy rows stored", () => {
     const legacy = [

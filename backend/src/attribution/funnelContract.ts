@@ -22,7 +22,22 @@ export function v2EventId(eventType: ConversionEventType, subjectHash: string): 
 const SUBJECT_HASH = /^[0-9a-f]{64}$/;
 /** An id that claims to be v2: it starts with a stage name and a colon. */
 const CLAIMS_V2 = /^(signup|activation|first_trade|first_paid):/;
-const TIMESTAMP = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/;
+const TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/;
+
+/**
+ * True for a readable ISO 8601 time that exists on the calendar. Date.parse alone is not enough: it reads 30 February as
+ * 2 March, which would file the event under a day it did not happen.
+ */
+function isRealTimestamp(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  const parts = TIMESTAMP.exec(value);
+  if (!parts || !Number.isFinite(Date.parse(value))) return false;
+  const [year, month, day, hour, minute, second] = parts.slice(1).map((p) => Number(p ?? 0)) as [number, number, number, number, number, number];
+  // Day 0 of the next month is the last day of this one. setUTCFullYear keeps years below 100 as written.
+  const monthEnd = new Date(0);
+  monthEnd.setUTCFullYear(year, month, 0);
+  return month >= 1 && month <= 12 && day >= 1 && day <= monthEnd.getUTCDate() && hour <= 23 && minute <= 59 && second <= 59;
+}
 
 export function isSubjectHash(value: unknown): value is string {
   return typeof value === "string" && SUBJECT_HASH.test(value);
@@ -42,7 +57,8 @@ export type ParsedFillbookEvent = { ok: true; event: NewConversionEvent } | { ok
 /**
  * Reads one webhook body. Legacy payloads (a bare events.id or no id, a nullable subject hash, even no event_type) are still
  * accepted. Rejected, with a message that never echoes the received values: a body that is not an object, an event type that is
- * present and unknown (it must never become a signup), an unreadable time, and a v2 id that disagrees with its own fields.
+ * present and unknown (it must never become a signup), an unreadable or impossible time, and a v2 id that disagrees with its
+ * own fields.
  * A subject hash that is not 64 lower-case hex is not stored, so a raw user id or an email can never land in that column.
  */
 export function parseFillbookEvent(body: unknown, now: Date = new Date()): ParsedFillbookEvent {
@@ -57,7 +73,7 @@ export function parseFillbookEvent(body: unknown, now: Date = new Date()): Parse
   const eventType: ConversionEventType = isEventType(b.event_type) ? b.event_type : "signup";
 
   const hasTime = b.occurred_at !== undefined && b.occurred_at !== null && b.occurred_at !== "";
-  if (hasTime && !(typeof b.occurred_at === "string" && TIMESTAMP.test(b.occurred_at) && Number.isFinite(Date.parse(b.occurred_at)))) {
+  if (hasTime && !isRealTimestamp(b.occurred_at)) {
     return { ok: false, error: "occurred_at must be an ISO 8601 timestamp" };
   }
 
