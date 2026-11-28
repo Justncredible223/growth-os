@@ -10,20 +10,29 @@ import { CORRECTED_PLAN_IDS, RETIRED_CAPTION_SENTENCES, retiredVideoProblems } f
 import { resolveMotionScenePlan } from "../scripts/video-factory/motionCatalog";
 import { findSuppliedVoice } from "../scripts/video-factory/suppliedVoice";
 import { buildMetricoolPackage } from "../src/video/metricoolPackage";
+import { buildPostingPlan, type PlanVideo } from "../src/posting/postingPlan";
+import { loadPostingPlan } from "../src/posting/postingRepository";
+import { describeTodaysVideo } from "../src/video/todaysVideo";
+import { FakeSupabaseClient, asSupabase } from "./helpers/fakeSupabase";
 
 const planOf = (id: string) => MOTION_SCENE_PLANS.find((p) => p.planId === id)!;
 
 /** The claim families removed on 2026-11-28, as they were worded. */
 const RETIRED_CLAIMS: RegExp[] = [
-  /most(?: prop)? firms/i,
+  /most(?: [\w-]+)? firms/i,
+  /majority of(?: [\w-]+)? firms/i,
   /(?:funded|prop) account has (?:two|2) limits/i,
   /two limits, not one/i,
+  /(?:two|2) limits at once/i,
+  /own buffer, loss limit and target/i,
   /each account has its own (?:daily )?loss limit/i,
   /profit target is (?:what|the amount)/i,
   /before a payout or a pass/i,
   /never (?:comes?|moves?|goes) (?:back )?down/i,
   /(?:never|doesn't) (?:comes?|moves?|goes) back down/i,
   /never back down/i,
+  /(?:can't|cannot|won't|will not|does not|never) (?:come|move|go|drop|fall)s? (?:back )?down/i,
+  /(?:only|always) (?:moves?|goes) up\b/i,
   /floor follows your (?:peak|best balance)/i,
   /floor is set by (?:the|a|an) (?:account's )?(?:own )?peak/i,
 ];
@@ -110,5 +119,70 @@ describe("videos made before the correction", () => {
       motionScenePlan: { scenePlanId: "after-19-trailing-floor", scenePlanHash: OLD },
     });
     expect(pkg.checks.filter((c) => !c.ok).map((c) => c.check).join(" ")).toMatch(/accuracy correction, do not post/);
+  });
+});
+
+describe("a retired video is never offered as next to post", () => {
+  const NOW = new Date("2026-11-29T20:00:00Z"); // 13:00 Arizona
+  const video = (id: string, readyAt: string, extra: Partial<PlanVideo> = {}): PlanVideo => ({ campaignAssetId: id, videoRenderId: `r-${id}`, title: id, readyAt, posts: [], ...extra });
+  const tiktok = (postedAt: string): PlanVideo["posts"] => [{ platform: "tiktok", url: "https://tiktok.com/x", postedAt }];
+
+  it("is left out of the slot, the backlog and carry-over", () => {
+    const plan = buildPostingPlan(
+      [
+        video("old", "2026-11-20T00:00:00Z", { retired: true }),
+        video("partly", "2026-11-21T00:00:00Z", { retired: true, posts: tiktok("2026-11-27T20:00:00Z") }),
+        video("fresh", "2026-11-28T00:00:00Z"),
+        video("old-2", "2026-11-28T01:00:00Z", { retired: true }),
+      ],
+      NOW,
+    );
+    expect(plan.slots[0]!.video?.campaignAssetId).toBe("fresh");
+    expect(plan.backlog).toBe(0);
+    expect(plan.carryOver).toEqual([]);
+  });
+
+  it("leaves today's slot empty when it already went out today and is not posted everywhere", () => {
+    const plan = buildPostingPlan([video("today", "2026-11-28T00:00:00Z", { retired: true, posts: tiktok("2026-11-29T19:00:00Z") }), video("fresh", "2026-11-28T00:00:00Z")], NOW);
+    expect(plan.slots[0]).toMatchObject({ status: "empty", video: null, remaining: [] });
+    expect(plan.backlog).toBe(1);
+  });
+
+  it("is recognised from the stored script when the plan is loaded, using the newest version", async () => {
+    const script = (id: string) => buildVideoScriptFromScenePlan(planOf(id));
+    const current = script("after-19-trailing-floor");
+    const old = { ...current, motionScenePlan: { scenePlanId: "after-19-trailing-floor", scenePlanHash: "0".repeat(64) } };
+    const render = (n: number) => ({ id: `r-${n}`, campaign_asset_id: `a-${n}`, status: "ready", created_at: `2026-11-2${n}T00:00:00Z`, updated_at: `2026-11-2${n}T00:00:00Z` });
+    const fake = new FakeSupabaseClient({
+      video_renders: [render(1), render(2)],
+      campaign_assets: [],
+      video_posts: [],
+      content_versions: [
+        { campaign_asset_id: "a-1", version: 1, metadata: { videoScript: old } },
+        { campaign_asset_id: "a-2", version: 1, metadata: { videoScript: old } },
+        { campaign_asset_id: "a-2", version: 2, metadata: { videoScript: current } },
+      ],
+    });
+    const plan = await loadPostingPlan(asSupabase(fake), NOW);
+    expect(plan.slots[0]!.video?.campaignAssetId).toBe("a-2");
+    expect(plan.backlog).toBe(0);
+  });
+
+  it("makes Home's card say not to post it", () => {
+    const card = describeTodaysVideo({
+      pendingTitles: [],
+      latest: { thesis: "x", status: "approved", createdAt: "2026-11-27T00:00:00Z" },
+      render: { status: "ready", error: null },
+      platformsPosted: [],
+      retired: true,
+      startOfToday: "2026-11-29T07:00:00Z",
+    });
+    expect(card).toMatchObject({ state: "none", headline: "Do not post this video" });
+  });
+});
+
+describe("the after-19 title", () => {
+  it("does not promise the beats its cut leaves out", () => {
+    expect(planOf("after-19-trailing-floor").title).toBe("After the trade: trailing drawdown and your distance to the floor");
   });
 });

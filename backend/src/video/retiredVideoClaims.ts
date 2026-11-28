@@ -1,11 +1,14 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { heldReason } from "../shortform/heldPlans.js";
 import { MOTION_SCENE_PLANS } from "../shortform/motionPlans.js";
 import { computeScenePlanHash } from "../shortform/scenePlan.js";
 
 /**
- * Marks videos made before the 2026-11-28 accuracy corrections as unsuitable for posting. Used by the posting package
- * (metricoolPackage.ts), whose failed check reads "CHECKS FAILED, do not queue". Nothing stored is changed or deleted, and a
- * file the owner downloads by hand from Video Status is not covered.
+ * Marks videos made before the 2026-11-28 accuracy corrections as unsuitable for posting. Used by:
+ *   the posting package (metricoolPackage.ts), whose failed check reads "CHECKS FAILED, do not queue";
+ *   the posting plan (postingRepository.ts) and Home's video card (todaysVideo.ts), which never offer such a video as next to post;
+ *   the YouTube and TikTok draft jobs (youtubePublishJob.ts, tiktokPublishJob.ts), which fail before any upload.
+ * Nothing stored is changed or deleted, and a file the owner downloads by hand from Video Status is not covered.
  */
 
 /** Plans whose picture or sound was corrected: a video made from any other version of one of these still carries the old claim. */
@@ -56,4 +59,33 @@ export function retiredVideoProblems(ref: StoredPlanRef | null, captions: readon
   const retired = RETIRED_CAPTION_SENTENCES.filter((s) => captions.some((c) => c.includes(s)));
   for (const sentence of retired) problems.push(`a caption still says "${sentence}"`);
   return problems;
+}
+
+/** The plan reference stored with a video's script (content_versions.metadata), or null when there is none. */
+export function storedPlanRef(rawMetadata: unknown): StoredPlanRef | null {
+  const ref = (rawMetadata as { videoScript?: { motionScenePlan?: Partial<StoredPlanRef> | null } } | null)?.videoScript?.motionScenePlan;
+  return ref && typeof ref.scenePlanId === "string" && typeof ref.scenePlanHash === "string" ? { scenePlanId: ref.scenePlanId, scenePlanHash: ref.scenePlanHash } : null;
+}
+
+/** retiredVideoProblems for a stored script: its plan reference and whichever captions it has. */
+export function storedVideoProblems(rawMetadata: unknown): string[] {
+  const script = (rawMetadata as { videoScript?: Record<string, unknown> | null } | null)?.videoScript;
+  const captions = [script?.tiktokCaption, script?.youtubeTitle, script?.youtubeDescription, script?.instagramCaption].filter((c): c is string => typeof c === "string");
+  return retiredVideoProblems(storedPlanRef(rawMetadata), captions);
+}
+
+/** The asset ids among `assetIds` whose latest stored script must not be posted. Throws when the scripts cannot be read. */
+export async function loadRetiredAssetIds(client: SupabaseClient, assetIds: string[]): Promise<Set<string>> {
+  const retired = new Set<string>();
+  if (assetIds.length === 0) return retired;
+  const { data, error } = await client.from("content_versions").select("campaign_asset_id, metadata, version").in("campaign_asset_id", assetIds).order("version", { ascending: false });
+  if (error) throw new Error(`Accuracy check: script lookup failed: ${error.message}`);
+  const seen = new Set<string>();
+  for (const row of (data ?? []) as Array<{ campaign_asset_id: string; metadata: unknown }>) {
+    // Newest version first: only the first row per asset counts.
+    if (seen.has(row.campaign_asset_id)) continue;
+    seen.add(row.campaign_asset_id);
+    if (storedVideoProblems(row.metadata).length > 0) retired.add(row.campaign_asset_id);
+  }
+  return retired;
 }

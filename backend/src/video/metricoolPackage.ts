@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseVideoRenderMetadata, type VideoRenderMetadataJson } from "./videoStatusHandlers.js";
 import { youtubeNextAllowedAt } from "../posting/postingPlan.js";
 import { containsUnverifiedClaim } from "../content/xReplyGuardrails.js";
-import { retiredVideoProblems, type StoredPlanRef } from "./retiredVideoClaims.js";
+import { retiredVideoProblems, storedPlanRef, type StoredPlanRef } from "./retiredVideoClaims.js";
 
 /**
  * The Metricool package for one finished render (team decision 2026-11-14, Claude + ChatGPT; Metricool posting policy,
@@ -205,11 +205,6 @@ export async function getMetricoolPackage(client: SupabaseClient, videoRenderId:
     youtubeBlockedUntil,
     motionScenePlan: storedPlanRef(rawMetadata),
   });
-}
-
-function storedPlanRef(rawMetadata: unknown): StoredPlanRef | null {
-  const ref = (rawMetadata as { videoScript?: { motionScenePlan?: Partial<StoredPlanRef> | null } } | null)?.videoScript?.motionScenePlan;
-  return ref && typeof ref.scenePlanId === "string" && typeof ref.scenePlanHash === "string" ? { scenePlanId: ref.scenePlanId, scenePlanHash: ref.scenePlanHash } : null;
 }
 
 async function fileFingerprint(client: SupabaseClient, path: string): Promise<string> {

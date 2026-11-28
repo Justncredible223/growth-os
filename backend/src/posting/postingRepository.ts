@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MANUAL_MOTION_CONCEPT_TITLE_PREFIX } from "../opportunities/manualMotionConcept.js";
 import { extractYoutubeVideoId } from "../video/youtubeUrl.js";
+import { loadRetiredAssetIds } from "../video/retiredVideoClaims.js";
 import { recordOwnerPublication } from "../attribution/contentPublications.js";
 import type { XOwnTweet } from "../signals/adapters/xAdapter.js";
 import { dayForTitle } from "../video/todaysVideo.js";
@@ -35,7 +36,7 @@ async function titlesForAssets(client: SupabaseClient, assetIds: string[]): Prom
   return titles;
 }
 
-/** Today's plan: every ready render, with whatever has been posted for it. */
+/** Today's plan: every ready render, with whatever has been posted for it. Retired ones are marked so the plan never offers them. */
 export async function loadPostingPlan(client: SupabaseClient, now: Date = new Date()): Promise<PostingPlan> {
   const { data: renders, error } = await client
     .from("video_renders")
@@ -56,12 +57,14 @@ export async function loadPostingPlan(client: SupabaseClient, now: Date = new Da
       posts.set(p.campaign_asset_id, list);
     }
   }
+  const retired = await loadRetiredAssetIds(client, assetIds);
   const videos: PlanVideo[] = rows.map((r) => ({
     campaignAssetId: r.campaign_asset_id,
     videoRenderId: r.id,
     title: titles.get(r.campaign_asset_id) ?? "Fillbook video",
     readyAt: r.created_at,
     posts: posts.get(r.campaign_asset_id) ?? [],
+    retired: retired.has(r.campaign_asset_id),
   }));
   return buildPostingPlan(videos, now, await lastYoutubePost(client));
 }

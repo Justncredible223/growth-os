@@ -137,6 +137,14 @@ export const STRATEGY_HOOKS: readonly StrategyHook[] = [
 const EXPLAINERS_BY_ID = new Map(EXPLAINER_PILOTS.map((p) => [p.planId, p] as const));
 const STRATEGY_BY_SLUG = new Map(STRATEGIES.map((s) => [s.slug, s] as const));
 
+/**
+ * A cut that drops the beats its explainer's title promises gets a title of its own. explain-19's cuts play the breach, "The
+ * trap" and "Know your floor every morning", not the beats on how a trailing floor moves.
+ */
+const TITLE_OVERRIDES: Readonly<Record<string, string>> = {
+  "explain-19-trailing-floor": "Trailing drawdown and your distance to the floor",
+};
+
 function slugOf(explainerId: string): string {
   return explainerId.replace(/^explain-\d+-/, "");
 }
@@ -213,7 +221,8 @@ function cutOf(explainer: ScenePlan, planId: string, variationId: string, hook: 
   // A title of its own: the app treats a concept as made when its title exists, so a cut never shares its explainer's title.
   // At most TITLE_MAX characters (validateScenePlan): when the explainer's title makes it too long, the opening line stands in.
   const prefix = hook ? "Before and after the trade" : "After the trade";
-  const lowered = explainer.title.charAt(0).toLowerCase() + explainer.title.slice(1);
+  const base = TITLE_OVERRIDES[explainer.planId] ?? explainer.title;
+  const lowered = base.charAt(0).toLowerCase() + base.slice(1);
   const long = `${prefix}: ${lowered}`;
   const title = long.length <= TITLE_MAX ? long : `${prefix}: ${(hook ? hook.headline : explainer.hook).replace(/[.!?]+$/, "")}`;
   return {
