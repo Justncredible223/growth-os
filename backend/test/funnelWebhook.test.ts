@@ -135,6 +135,17 @@ describe("Fillbook funnel webhook, synthetic payloads", () => {
     expect(db.rows).toEqual([]);
   });
 
+  it("takes no confirmation yet: the future event is refused and an extra flag changes nothing", async () => {
+    const confirmation = { ...v2("signup"), event_type: "registration_confirmed", external_event_id: `registration_confirmed:${ADA}` };
+    expect((await post(confirmation)).status).toBe(400);
+    expect(db.rows).toEqual([]);
+    expect((await post({ ...v2("signup"), email_confirmed: true, confirmed_at: daysAgo(1) })).status).toBe(200);
+    expect(Object.keys(db.rows[0]!).filter((k) => /confirm/i.test(k))).toEqual([]);
+    const s = await report();
+    expect(s.accountsCreated).toBe(1);
+    expect(s.registrations.status).toBe("unavailable");
+  });
+
   it.each([
     ["a body that is a string", "event_type=signup"],
     ["a body that is a list", [v2("signup")]],
@@ -212,7 +223,7 @@ describe("Fillbook funnel webhook, synthetic payloads", () => {
     await post(v2("signup", subjectHash("synthetic-user-bo"), { occurred_at: daysAgo(2) }));
     const s = await report();
     expect([s.signups, s.activated]).toEqual([1, 0]);
-    expect(s.firstTradeCohort).toMatchObject({ maturedRegistrations: 1, withFirstTrade: 1, rate: 1 });
+    expect(s.accountsCreated).toBe(1);
   });
 
   it("reads past 1000 rows, and a read error is unknown, then recovers", async () => {

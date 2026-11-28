@@ -168,19 +168,30 @@ fun AnalyticsScreen(repo: GrowthOsRepository) {
 /** An ISO time from the server as "2026-11-28 14:05 UTC". */
 private fun shortTime(iso: String): String = iso.take(16).replace('T', ' ') + " UTC"
 
-/** The two later funnel stages as the server that sent them means them. */
-internal data class LaterStageWords(val activatedTile: String, val subscriptionsTile: String, val activatedChannel: String, val subscriptionsChannel: String)
+/** The funnel stages as the server that sent them means them. */
+internal data class StageWords(
+    val accountsTile: String,
+    val accountsChannel: String,
+    val activatedTile: String,
+    val activatedChannel: String,
+    val subscriptionsTile: String,
+    val subscriptionsChannel: String,
+)
 
 /**
- * "First trade" and "subscriptions started" are what a v2 server counts. A server without the v2-only firstTradeCohort field
- * counts something else under the same keys, so it keeps the older words.
+ * A server with the metric definitions (it says why registrations are unavailable) counts accounts created and first trades.
+ * An older one counts something else under the first two keys, so those keep the older words. Neither server's subscription
+ * count is a verified payment, so it is never called paid.
  */
-internal fun laterStageWords(cohort: com.fillbook.growthos.data.FirstTradeCohort?): LaterStageWords =
-    if (cohort != null) {
-        LaterStageWords("Activated (first trade)", "Subscriptions started (not reconciled)", "activated (first trade)", "subscriptions started")
+internal fun stageWords(hasMetricDefinitions: Boolean): StageWords {
+    val subscriptionsTile = "Subscriptions started (not reconciled)"
+    val subscriptionsChannel = "subscriptions started"
+    return if (hasMetricDefinitions) {
+        StageWords("Accounts created", "accounts created", "Activated (first trade)", "activated (first trade)", subscriptionsTile, subscriptionsChannel)
     } else {
-        LaterStageWords("Activated", "First paid", "activated", "paid")
+        StageWords("Signups", "signups", "Activated", "activated", subscriptionsTile, subscriptionsChannel)
     }
+}
 
 @Composable
 private fun GrowthLoopSection(growthLoop: com.fillbook.growthos.data.GrowthLoopSummary?) {
@@ -227,31 +238,33 @@ private fun GrowthLoopSection(growthLoop: com.fillbook.growthos.data.GrowthLoopS
             MetricTile("Tracked-link clicks", growthLoop.trackedLinkClicks.toString(), Icons.Filled.Radar, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(10.dp))
+        val words = stageWords(growthLoop.registrationsUnavailableReason != null)
+        // Registrations is the primary acquisition metric. It has no number until confirmation is sent, and is never a zero.
+        growthLoop.registrationsUnavailableReason?.let { reason ->
+            MetricTile("Registrations (confirmed)", "Unavailable", Icons.Filled.Inbox, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(4.dp))
+            Text(reason, style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+            Spacer(Modifier.height(10.dp))
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricTile("Registrations", funnelValue(growthLoop.signups), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
+            MetricTile(words.accountsTile, funnelValue(growthLoop.signups), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
             MetricTile("Onboarding completed", funnelValue(growthLoop.onboardingCompleted), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(10.dp))
-        val stageWords = laterStageWords(growthLoop.firstTradeCohort)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricTile(stageWords.activatedTile, funnelValue(growthLoop.activated), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
-            MetricTile(stageWords.subscriptionsTile, funnelValue(growthLoop.firstPaidConversions), Icons.Filled.Payments, modifier = Modifier.weight(1f))
+            MetricTile(words.activatedTile, funnelValue(growthLoop.activated), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
+            MetricTile(words.subscriptionsTile, funnelValue(growthLoop.firstPaidConversions), Icons.Filled.Payments, modifier = Modifier.weight(1f))
         }
         growthLoop.subscriptionsStartedNote?.let {
             Spacer(Modifier.height(4.dp))
             Text(it, style = MaterialTheme.typography.bodySmall, color = TextTertiary)
         }
-        growthLoop.firstTradeCohort?.takeIf { growthLoop.funnelConnected }?.let { cohort ->
-            Spacer(Modifier.height(8.dp))
-            val rate = cohort.rate
-            Text(
-                if (rate == null) {
-                    "First trade within ${cohort.days} days: not enough data"
-                } else {
-                    "First trade within ${cohort.days} days: ${"%.0f".format(rate * 100)}% (${cohort.withFirstTrade} of ${cohort.maturedRegistrations} registrations at least ${cohort.days} days old)"
-                },
-                style = MaterialTheme.typography.bodySmall,
-            )
+        if (growthLoop.trialingUnavailableReason != null || growthLoop.paidUnavailableReason != null) {
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricTile("Trialing", "Unavailable", Icons.Filled.Payments, modifier = Modifier.weight(1f))
+                MetricTile("Paid", "Unavailable", Icons.Filled.Payments, modifier = Modifier.weight(1f))
+            }
         }
 
         if (growthLoop.byChannel.isNotEmpty()) {
@@ -262,7 +275,7 @@ private fun GrowthLoopSection(growthLoop: com.fillbook.growthos.data.GrowthLoopS
                 Text(
                     "${ch.channel}: ${ch.publishedContentCount} published" +
                         if (growthLoop.funnelConnected) {
-                            ", ${ch.signups} registrations, ${ch.activated} ${stageWords.activatedChannel}, ${ch.firstPaidConversions} ${stageWords.subscriptionsChannel}"
+                            ", ${ch.signups} ${words.accountsChannel}, ${ch.activated} ${words.activatedChannel}, ${ch.firstPaidConversions} ${words.subscriptionsChannel}"
                         } else {
                             ""
                         },

@@ -754,6 +754,12 @@ private data class NextAction(
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
 )
 
+internal data class HomeAccountWords(val title: String, val one: String, val many: String)
+
+/** What Home's weekly count is called: accounts created, or "signups" from a server that predates the metric definitions. */
+internal fun homeAccountWords(hasMetricDefinitions: Boolean): HomeAccountWords =
+    if (hasMetricDefinitions) HomeAccountWords("Accounts created", "account created", "accounts created") else HomeAccountWords("Signups", "signup", "signups")
+
 /**
  * Whether real FillbookHQ signups can be tied back to this project's own
  * outreach -- backed by conversion_events, which the FillbookHQ signup
@@ -769,18 +775,22 @@ private fun AttributionCard(attribution: AttributionSummary) {
                 // Unknown and not-yet-connected are never shown as a zero; a connected count carries its freshness.
                 val status = attribution.funnelConnectionStatus
                 val known = status == null || status == "connected"
+                val words = homeAccountWords(attribution.registrationsUnavailableReason != null)
                 Text(
                     when {
-                        known -> "${attribution.signupsLast7Days} registration${if (attribution.signupsLast7Days == 1) "" else "s"} (last 7 days)"
-                        status == "unknown" -> "Registrations unknown"
-                        else -> "Registrations not connected yet"
+                        known -> "${attribution.signupsLast7Days} ${if (attribution.signupsLast7Days == 1) words.one else words.many} (last 7 days)"
+                        status == "unknown" -> "${words.title} unknown"
+                        else -> "${words.title} not connected yet"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextPrimary,
                 )
+                if (attribution.registrationsUnavailableReason != null) {
+                    Text("Confirmed registrations: unavailable", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
+                }
                 if (known) {
                     Text(
-                        attribution.topSource?.let { "Top source: $it" } ?: "No attributed registrations yet",
+                        attribution.topSource?.let { "Top source: $it" } ?: "No attributed ${words.many} yet",
                         style = MaterialTheme.typography.labelMedium,
                         color = TextTertiary,
                     )

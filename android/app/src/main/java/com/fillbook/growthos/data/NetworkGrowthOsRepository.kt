@@ -183,15 +183,11 @@ class NetworkGrowthOsRepository(
                         onboardingCompleted = if (gl.has("onboardingCompleted")) gl.getInt("onboardingCompleted") else null,
                         lastReceivedAt = gl.optStringOrNull("lastReceivedAt"),
                         reportingSince = gl.optStringOrNull("reportingSince"),
-                        firstTradeCohort = gl.optJSONObject("firstTradeCohort")?.let { c ->
-                            FirstTradeCohort(
-                                days = c.getInt("days"),
-                                maturedRegistrations = c.getInt("maturedRegistrations"),
-                                withFirstTrade = c.getInt("withFirstTrade"),
-                                rate = if (c.isNull("rate")) null else c.getDouble("rate"),
-                            )
-                        },
                         subscriptionsStartedNote = gl.optStringOrNull("subscriptionsStartedNote"),
+                        accountsCreated = if (gl.isNull("accountsCreated")) null else gl.getInt("accountsCreated"),
+                        registrationsUnavailableReason = gl.optJSONObject("registrations")?.optStringOrNull("reason"),
+                        trialingUnavailableReason = gl.optJSONObject("trialing")?.optStringOrNull("reason"),
+                        paidUnavailableReason = gl.optJSONObject("paidSubscriptions")?.optStringOrNull("reason"),
                     )
                 },
             ),
@@ -203,6 +199,7 @@ class NetworkGrowthOsRepository(
                     topSource = attr.optStringOrNull("topSource"),
                     funnelConnectionStatus = attr.optStringOrNull("funnelConnectionStatus"),
                     lastReceivedAt = attr.optStringOrNull("lastReceivedAt"),
+                    registrationsUnavailableReason = attr.optJSONObject("registrations")?.optStringOrNull("reason"),
                 )
             } ?: AttributionSummary(0, null),
         )

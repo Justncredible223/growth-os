@@ -240,12 +240,12 @@ private fun FillbookStatsBody(repo: FillbookAdminRepository, onSignedOut: (notic
                     Column {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             MetricTile("Visitors", data.visitors.toString(), Icons.Filled.People, modifier = Modifier.weight(1f))
-                            MetricTile("Signups", data.signups.toString(), Icons.Filled.PersonAdd, modifier = Modifier.weight(1f))
+                            MetricTile("Accounts created", data.signups.toString(), Icons.Filled.PersonAdd, modifier = Modifier.weight(1f))
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MetricTile("Activated", data.activated.toString(), Icons.Filled.TrendingUp, modifier = Modifier.weight(1f))
-                            MetricTile("New subscribers", data.newSubscribers.toString(), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
+                            MetricTile("Activated (first trade)", data.activated.toString(), Icons.Filled.TrendingUp, modifier = Modifier.weight(1f))
+                            MetricTile("Subscriptions started", data.newSubscribers.toString(), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
                         }
                     }
                 }

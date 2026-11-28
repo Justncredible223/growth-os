@@ -3,12 +3,13 @@ import { CONVERSION_EVENT_TYPES, type ConversionEventType, type NewConversionEve
 /**
  * The Growth OS side of the Fillbook funnel event contract, v2 (2026-11-28). What each wire event type means:
  *
- *   signup       an auth account exists (reported as "Registrations")
+ *   signup       an auth account was created, confirmed or not (reported as "Accounts created", never as "Registrations")
  *   activation   the onboarding checklist was completed -- NOT a first trade
  *   first_trade  the account's first persisted trade (reported as "Activated (first trade)")
  *   first_paid   a first subscription started at checkout; it may still be a trial and is NOT proof of money received
  *
- * A trial that is running and a payment that was received have no event of their own, so neither is ever counted.
+ * Account confirmation, a running trial and a verified payment have no event of their own, so registrations (confirmed,
+ * non-internal accounts), trialing and paid are reported as unavailable. A type not listed here is refused with 400.
  *
  * Growth OS never reads Fillbook's auth records or database: everything arrives through the webhook, carrying only a
  * pseudonymous subject hash (HMAC-SHA256 of the user id, keyed by a secret only Fillbook holds), UTM values and times.

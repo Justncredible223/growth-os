@@ -153,16 +153,13 @@ data class GrowthLoopSummary(
     val onboardingCompleted: Int? = null,
     val lastReceivedAt: String? = null,
     val reportingSince: String? = null,
-    val firstTradeCohort: FirstTradeCohort? = null,
     val subscriptionsStartedNote: String? = null,
-)
-
-/** Registrations at least [days] old, and how many of them traded within [days] days. [rate] is null when none is old enough. */
-data class FirstTradeCohort(
-    val days: Int,
-    val maturedRegistrations: Int,
-    val withFirstTrade: Int,
-    val rate: Double?,
+    /** Accounts created, confirmed or not. Null when unknown, or from a server that predates the field. */
+    val accountsCreated: Int? = null,
+    /** Why confirmed registrations are unavailable. Null only from a server that predates the metric definitions. */
+    val registrationsUnavailableReason: String? = null,
+    val trialingUnavailableReason: String? = null,
+    val paidUnavailableReason: String? = null,
 )
 
 data class GrowthLoopChannelBreakdown(
@@ -217,6 +214,8 @@ data class AttributionSummary(
     /** "connected", "not_yet_connected" or "unknown"; null from a server that predates the field. */
     val funnelConnectionStatus: String? = null,
     val lastReceivedAt: String? = null,
+    /** Why confirmed registrations are unavailable; null from a server that predates the metric definitions. */
+    val registrationsUnavailableReason: String? = null,
 )
 
 enum class TodayXPostState { EMPTY, RUNNING, READY, HANDED_OFF, POSTED, FAILED }

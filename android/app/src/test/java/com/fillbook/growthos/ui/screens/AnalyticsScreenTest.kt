@@ -1,26 +1,33 @@
 package com.fillbook.growthos.ui.screens
 
-import com.fillbook.growthos.data.FirstTradeCohort
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** A new app against the old API must not call its numbers "first trade" or "subscriptions started". */
+/** Accounts created are never called registrations, and a subscription count is never called paid, whatever the server's age. */
 class AnalyticsFunnelWordsTest {
     @Test
-    fun `a v2 response uses the new stage words`() {
-        val words = laterStageWords(FirstTradeCohort(days = 7, maturedRegistrations = 0, withFirstTrade = 0, rate = null))
+    fun `a response with the metric definitions says accounts created and first trade`() {
+        val words = stageWords(hasMetricDefinitions = true)
+        assertEquals("Accounts created", words.accountsTile)
+        assertEquals("accounts created", words.accountsChannel)
         assertEquals("Activated (first trade)", words.activatedTile)
+        assertEquals("Subscriptions started (not reconciled)", words.subscriptionsTile)
+    }
+
+    @Test
+    fun `an older response keeps its signup and activated words but is not called paid`() {
+        val words = stageWords(hasMetricDefinitions = false)
+        assertEquals("Signups", words.accountsTile)
+        assertEquals("Activated", words.activatedTile)
         assertEquals("Subscriptions started (not reconciled)", words.subscriptionsTile)
         assertEquals("subscriptions started", words.subscriptionsChannel)
     }
 
     @Test
-    fun `a response without the v2 field keeps the older words`() {
-        val words = laterStageWords(null)
-        assertEquals("Activated", words.activatedTile)
-        assertEquals("First paid", words.subscriptionsTile)
-        assertEquals("activated", words.activatedChannel)
-        assertEquals("paid", words.subscriptionsChannel)
+    fun `Home never calls accounts created registrations`() {
+        assertEquals("accounts created", homeAccountWords(hasMetricDefinitions = true).many)
+        assertEquals("account created", homeAccountWords(hasMetricDefinitions = true).one)
+        assertEquals("signups", homeAccountWords(hasMetricDefinitions = false).many)
     }
 }
 

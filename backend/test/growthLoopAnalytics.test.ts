@@ -26,7 +26,7 @@ describe("computeGrowthLoopSummary", () => {
     expect(result.publishedContentCount).toBe(1);
   });
 
-  it("keeps registrations, onboarding, first trade and subscriptions started apart", () => {
+  it("keeps accounts created, onboarding, first trade and subscriptions started apart", () => {
     const result = summarize([
       row("signup", 1, 3), row("signup", 2, 3), row("signup", 3, 3), row("signup", 4, 3),
       row("activation", 1, 2), row("activation", 2, 2), row("activation", 3, 2),
@@ -40,6 +40,37 @@ describe("computeGrowthLoopSummary", () => {
     const result = summarize([row("signup", 1, 2), row("activation", 1, 1)]);
     expect(result.onboardingCompleted).toBe(1);
     expect(result.activated).toBe(0);
+  });
+
+  it("reports accounts created and never calls them registrations", () => {
+    const result = summarize([row("signup", 1, 3), row("signup", 2, 2), row("first_trade", 1, 1)]);
+    expect(result.accountsCreated).toBe(2);
+    expect(result.primaryAcquisitionMetric).toBe("registrations");
+    expect(result.registrations).toEqual({ status: "unavailable", reason: expect.stringMatching(/confirmed/) });
+    expect(homeAttribution(result)).toMatchObject({ signupsLast7Days: 2, accountsCreatedLast7Days: 2, registrations: { status: "unavailable" } });
+  });
+
+  it("gives no registration, trial, paid or registration-rate figure in any state, not even 0", () => {
+    for (const conversions of [null, [], [row("signup", 1, 30)], [row("signup", 1, 1), row("first_paid", 1, 1)]]) {
+      const result = summarize(conversions);
+      for (const metric of [result.registrations, result.trialing, result.paidSubscriptions, result.firstTradeCohort]) {
+        expect(Object.keys(metric).sort()).toEqual(["reason", "status"]);
+        expect(metric.status).toBe("unavailable");
+      }
+    }
+  });
+
+  it("gives accounts created only when connected: unknown is not 0, a quiet connected window is", () => {
+    expect(summarize(null).accountsCreated).toBeNull();
+    expect(summarize([]).accountsCreated).toBeNull();
+    expect(summarize([row("signup", 1, 30)]).accountsCreated).toBe(0);
+    expect(homeAttribution(summarize(null)).accountsCreatedLast7Days).toBeNull();
+  });
+
+  it("tells older app builds what their Signups and paid labels count", () => {
+    const note = summarize([]).attributionNote;
+    expect(note).toMatch(/"Signups" means accounts created/);
+    expect(note).toMatch(/subscriptions started, not verified payments/);
   });
 
   it("never calls a subscription started trialing or paid", () => {
@@ -100,10 +131,9 @@ describe("what a legacy row already recorded is not new", () => {
     expect(counts(result)).toEqual([3, 0, 1, 0]);
   });
 
-  it("never adds a legacy row to a total, and keeps a repeat out of the first-trade cohort", () => {
+  it("never adds a legacy row to a total", () => {
     const result = summarize([legacy("signup", 1, 40), row("signup", 1, 20), legacy("first_trade", 5, 2)]);
     expect(counts(result)).toEqual([0, 0, 0, 0]);
-    expect(result.firstTradeCohort.maturedRegistrations).toBe(0);
     expect(result.funnelConnectionStatus).toBe("connected");
   });
 });
@@ -133,7 +163,6 @@ describe("unknown is not zero", () => {
     const result = summarize(null);
     expect(result.funnelConnectionStatus).toBe("unknown");
     expect(result.lastReceivedAt).toBeNull();
-    expect(result.firstTradeCohort.rate).toBeNull();
     expect(homeAttribution(result)).toMatchObject({ funnelConnectionStatus: "unknown", topSource: null });
   });
 });
@@ -202,23 +231,5 @@ describe("channels", () => {
   it("ranks Home's top source from the same people, never the unknown row", () => {
     const result = summarize([row("signup", 1, 2), row("signup", 2, 2), row("signup", 3, 2, "google"), row("signup", 3, 1, "google"), row("signup", 4, 30, "x")]);
     expect(homeAttribution(result)).toMatchObject({ signupsLast7Days: 3, topSource: "google", funnelConnectionStatus: "connected" });
-  });
-});
-
-describe("first-trade cohort", () => {
-  it("judges only registrations at least 7 days old, with a first trade within 7 days", () => {
-    const result = summarize([
-      row("signup", 1, 30), row("first_trade", 1, 28),
-      row("signup", 2, 30), row("first_trade", 2, 10),
-      row("signup", 3, 8),
-      row("signup", 4, 2), row("first_trade", 4, 1),
-      // No sign-up row (an account older than the cutover): not part of the cohort.
-      row("first_trade", 5, 1),
-    ]);
-    expect(result.firstTradeCohort).toEqual({ days: 7, maturedRegistrations: 3, withFirstTrade: 1, rate: 0.3333 });
-  });
-
-  it("is not enough data, not 0%, when nothing has matured", () => {
-    expect(summarize([row("signup", 1, 2)]).firstTradeCohort).toEqual({ days: 7, maturedRegistrations: 0, withFirstTrade: 0, rate: null });
   });
 });

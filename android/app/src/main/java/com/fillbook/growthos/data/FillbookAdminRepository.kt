@@ -81,20 +81,22 @@ class NetworkFillbookAdminRepository(
                 activated = metrics.getInt("activated"),
                 newSubscribers = metrics.getInt("newSubscribers"),
                 cancellations = metrics.getInt("cancellations"),
+                // The site's "signups" are accounts created (confirmed or not) and its "paid" step counts subscriptions
+                // started, which may be trials; the labels here say that.
                 // Ordered as AdminGrowth.tsx's own funnel display shows them,
                 // not JSONObject.keys() iteration order (unspecified in
                 // org.json). optDoubleOrNull mirrors admin.ts's own pct():
                 // null (not 0.0) means "not enough data," never masked as a
                 // real zero.
                 funnel = listOf(
-                    "Visitor -> signup" to funnel.optDoubleOrNull("visitorToSignup"),
-                    "Signup started -> completed" to funnel.optDoubleOrNull("signupStartedToCompleted"),
-                    "Signup -> first trade" to funnel.optDoubleOrNull("signupToFirstTrade"),
+                    "Visitor -> account created" to funnel.optDoubleOrNull("visitorToSignup"),
+                    "Signup started -> account created" to funnel.optDoubleOrNull("signupStartedToCompleted"),
+                    "Account created -> first trade" to funnel.optDoubleOrNull("signupToFirstTrade"),
                     "First trade -> 5 trades" to funnel.optDoubleOrNull("firstTradeToFiveTrades"),
                     "5 trades -> first insight" to funnel.optDoubleOrNull("fiveTradesToFirstInsight"),
                     "First insight -> pricing" to funnel.optDoubleOrNull("firstInsightToPricing"),
                     "Pricing -> checkout" to funnel.optDoubleOrNull("pricingToCheckout"),
-                    "Checkout -> paid" to funnel.optDoubleOrNull("checkoutToPaid"),
+                    "Checkout -> subscription started" to funnel.optDoubleOrNull("checkoutToPaid"),
                 ),
             )
         }
