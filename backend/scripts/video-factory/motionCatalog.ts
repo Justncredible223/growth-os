@@ -42,6 +42,7 @@
  */
 import { computeScenePlanHash } from "../../src/shortform/scenePlan.js";
 import { MOTION_SCENE_PLANS } from "../../src/shortform/motionPlans.js";
+import { heldReason } from "../../src/shortform/heldPlans.js";
 import type { ScenePlan, VerifiedManifest } from "../../src/shortform/types.js";
 import type { VideoScript } from "./types.js";
 import { buildVideoScriptFromScenePlan } from "../../src/content/videoScriptWriter.js";
@@ -150,6 +151,10 @@ export function resolveMotionScenePlan(videoScript: Pick<VideoScript, "hook" | "
       `Approved script's motionScenePlan reference resolves to plan "${plan.planId}", and the hash/hook both match, but the approved script's own narration text no longer equals the canonical text this plan generates -- ` +
         `it was edited/revised after generation without updating the reference (or the two were never consistent). Refusing to render: the plan's real evidence-backed narration would not match what was actually reviewed and approved.`,
     );
+  }
+  const held = heldReason(plan);
+  if (held) {
+    throw new Error(`Motion concept "${plan.planId}" is held and must not be rendered: ${held}.`);
   }
   return { plan, reason: `Resolved verified ScenePlan "${plan.planId}" via its explicit motionScenePlan reference (hash- and content-verified against the current plan).` };
 }

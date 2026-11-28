@@ -9,7 +9,7 @@ import { OFFICIAL_HANDLE, type Claim, type PayoffSpec, type Rect, type SceneSpec
  * "Best day ever: +$3,100. Then -$3,060." (rebuild of pilot 20, the trailing floor). Beats:
  *   1. hook      the best day, in one number
  *   2. contrast  the worst day, in one number
- *   3. plain     what a trailing floor is, in words a stranger knows
+ *   3. plain     that how a trailing floor behaves depends on the firm
  *   4. so        the account sits $60 under its floor
  *   5. stakes    breaking a rule has consequences, which vary by firm, account type and stage
  *   6. loop      the hook again, and one thing to do
@@ -89,7 +89,7 @@ export function pilot20StoryPlan(): ScenePlan {
     planId: "pilot-20-story-a",
     title: "Why a +$3,100 day still ended under the floor",
     series: "Read the Rule",
-    topic: "A trailing drawdown floor is set by an account's best day, so a huge win can leave an account closer to its floor",
+    topic: "A sample trailing-drawdown account: a big winning day, then a big losing day, and equity below its floor",
     hook: "Best day ever: +$3,100. Then -$3,060.",
     experimentId: PILOT_EXPERIMENT_ID,
     variationId,
@@ -107,11 +107,11 @@ export function pilot20StoryPlan(): ScenePlan {
         WORST_DAY, CALENDAR_CLIP,
       ),
       words(
-        { sceneId: "p20s-s3-plain", narration: "A trailing floor follows your peak, not your balance.", takeaway: "What a trailing floor is.", headline: "The floor follows your peak.", caption: "Not your balance.", seconds: 3.0, disclosure: "Demo data", spec: WORDS_SPEC },
-        [{ id: "p20s-c3", type: "concept", text: "A trailing drawdown floor is set by the account's own peak, not by today's balance.", evidence: [] }],
+        { sceneId: "p20s-s3-plain", narration: "Trailing drawdown behavior depends on the firm's calculation rules.", takeaway: "What the floor depends on.", headline: "Trailing rules vary by firm.", caption: "Check how yours is calculated.", seconds: 3.0, disclosure: "Demo data", spec: WORDS_SPEC },
+        [{ id: "p20s-c3", type: "concept", text: "Trailing drawdown behavior depends on the firm's calculation rules.", evidence: [] }],
       ),
       zoom(
-        { sceneId: "p20s-s4-so", narration: "So this account sits $60 under its floor.", takeaway: "Net positive, and still under the floor.", headline: "$60 under the floor.", caption: "Still up on the month.", seconds: 2.8, disclosure: "Demo data" },
+        { sceneId: "p20s-s4-so", narration: "On this sample account, equity sits $60 under its floor.", takeaway: "Net positive, and still under the floor.", headline: "$60 under the floor.", caption: "Still up on the month.", seconds: 2.8, disclosure: "Demo data" },
         FLOOR_BUFFER, FLOOR_CLIP,
       ),
       zoom(

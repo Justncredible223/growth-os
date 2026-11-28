@@ -22,6 +22,7 @@ import { renderBar } from "../src/shortform/storyScore";
 import { nearCopies } from "../src/shortform/conceptVariety";
 import { VOICE_DIR, findSuppliedVoice } from "../scripts/video-factory/suppliedVoice";
 import { buildVideoScriptFromScenePlan } from "../src/content/videoScriptWriter";
+import { heldReason } from "../src/shortform/heldPlans";
 import { OFFICIAL_HANDLE } from "../src/shortform/types";
 
 const manifest = loadManifest();
@@ -91,17 +92,24 @@ describe("After the trade (team decision 2026-11-14)", () => {
     for (const p of AFTER_THE_TRADE_PILOTS) expect(titles.filter((t) => t === p.title.toLowerCase()), p.title).toHaveLength(1);
   });
 
-  it("reuse the explainers' recorded parts: every rule cut has a file for every beat, and no new recording is needed", () => {
-    for (const p of RULE_CUTS) {
+  it("reuse the explainers' recorded parts: every usable rule cut has a file for every beat, and no new recording is needed", () => {
+    for (const p of RULE_CUTS.filter((c) => !heldReason(c))) {
       const source = sourceOf(p.planId).planId;
       expect(p.voiceParts, p.planId).toEqual(keptBeatsOf(source).map((n) => `${source}-${n}`));
       expect(findSuppliedVoice(p.planId, p.scenes.length, undefined, p.voiceParts)?.kind, p.planId).toBe("parts");
     }
   });
 
-  it("never play a recording of an old line, and no cut needs one", () => {
+  it("never play a recording of an old line: only the held cuts need one, and none of them is offered", () => {
     expect(keptBeatsOf("explain-19-trailing-floor")).toEqual([1, 3, 6, 7, 8, 9]);
-    for (const p of AFTER_THE_TRADE_PILOTS) expect(p.voiceParts!.filter((s) => STALE_VOICE_PARTS.includes(s)), p.planId).toEqual([]);
+    expect(keptBeatsOf("explain-01-copy-trading-risk")).toEqual([1, 2, 3, 4, 8, 9]);
+    const held = AFTER_THE_TRADE_PILOTS.filter((p) => heldReason(p));
+    expect(held.map((p) => p.planId)).toEqual(["after-06-drawdown-vs-loss-limit", "after-hook-01-drawdown-vs-loss-limit"]);
+    for (const p of AFTER_THE_TRADE_PILOTS) {
+      expect(p.voiceParts!.some((s) => STALE_VOICE_PARTS.includes(s)), p.planId).toBe(held.includes(p));
+      expect(OFFERED_DAILY_CONCEPT_IDS.includes(p.planId) && held.includes(p), p.planId).toBe(false);
+    }
+    for (const p of held) expect(findSuppliedVoice(p.planId, p.scenes.length, undefined, p.voiceParts), p.planId).toBeNull();
     const full = explainer("explain-19-trailing-floor");
     expect(findSuppliedVoice(full.planId, full.scenes.length)).toBeNull();
   });
@@ -111,8 +119,10 @@ describe("After the trade (team decision 2026-11-14)", () => {
       const cut = HOOK_CUTS[i]!;
       expect(cut.voiceParts![0], cut.planId).toBe(`${cut.planId}-1`);
       const onDisk = ["mp3", "wav", "m4a"].some((ext) => existsSync(join(VOICE_DIR, `${cut.planId}-1.${ext}`)));
-      expect(h.recorded, `${cut.planId}: recorded flag vs file on disk`).toBe(onDisk);
-      expect(OFFERED_DAILY_CONCEPT_IDS.includes(cut.planId), cut.planId).toBe(h.recorded);
+      // A file for a corrected line is still on disk but stale, so it does not count as recorded.
+      const current = onDisk && !STALE_VOICE_PARTS.includes(`${cut.planId}-1`);
+      expect(h.recorded, `${cut.planId}: recorded flag vs current file on disk`).toBe(current);
+      expect(OFFERED_DAILY_CONCEPT_IDS.includes(cut.planId), cut.planId).toBe(h.recorded && !heldReason(cut));
       expect(cut.voiceParts!.slice(1), cut.planId).toEqual(KEPT_BEATS.slice(1).map((n) => `${h.explainer}-${n}`));
     });
   });
@@ -169,13 +179,14 @@ describe("strategy hooks: a question about the account, never about the trade", 
 });
 
 describe("the offered order", () => {
-  it("with all seven hooks recorded (2026-11-15), is 20 videos: every third place a hook cut, in place of its explainer's rule cut", () => {
-    expect(STRATEGY_HOOKS.every((h) => h.recorded)).toBe(true);
-    expect(AFTER_THE_TRADE_ORDER).toHaveLength(RULE_CUTS.length);
-    expect(AFTER_THE_TRADE_ORDER.filter((id) => id.startsWith("after-hook-"))).toEqual(HOOK_CUTS.map((p) => p.planId));
+  it("with six current hooks (2026-11-28), is 19 videos: both explain-06 cuts are held", () => {
+    expect(STRATEGY_HOOKS.filter((h) => !h.recorded).map((h) => h.explainer)).toEqual(["explain-06-drawdown-vs-loss-limit"]);
+    expect(AFTER_THE_TRADE_ORDER).toHaveLength(RULE_CUTS.length - 1);
+    expect(AFTER_THE_TRADE_ORDER.filter((id) => id.includes("drawdown-vs-loss-limit"))).toEqual([]);
+    expect(AFTER_THE_TRADE_ORDER.filter((id) => id.startsWith("after-hook-"))).toEqual(HOOK_CUTS.slice(1).map((p) => p.planId));
     expect([...AFTER_THE_TRADE_ORDER]).toEqual(afterTheTradeOrder(STRATEGY_HOOKS));
-    // The rule-cut-only order is still what a run with no recorded hook gives.
-    expect(afterTheTradeOrder(STRATEGY_HOOKS.map((h) => ({ ...h, recorded: false })))).toEqual(RULE_CUTS.map((p) => p.planId));
+    // A run with no recorded hook gives the usable rule cuts; the held explainer does not come back through either cut.
+    expect(afterTheTradeOrder(STRATEGY_HOOKS.map((h) => ({ ...h, recorded: false })))).toEqual(RULE_CUTS.filter((p) => !heldReason(p)).map((p) => p.planId));
     expect([...OFFERED_DAILY_CONCEPT_IDS]).toEqual([...AFTER_THE_TRADE_ORDER]);
     expect(MOTION_SCENE_PLANS.filter(isOfferedPlan).every((p) => p.planId.startsWith("after-"))).toBe(true);
   });
@@ -184,10 +195,10 @@ describe("the offered order", () => {
     const allRecorded = STRATEGY_HOOKS.map((h) => ({ ...h, recorded: true }));
     const order = afterTheTradeOrder(allRecorded);
     expect(order).toEqual(afterTheTradeOrder(allRecorded));
-    expect(order).toHaveLength(EXPLAINERS_OFFERED.length);
+    expect(order).toHaveLength(EXPLAINERS_OFFERED.length - 1);
+    // The held first hook leaves place 3; every other video keeps its neighbours, so hooks sit at 5, 8, 11 and so on.
     order.forEach((id, i) => {
-      // While rule cuts last (13 of them with all 7 hooks recorded), every third place is a hook; the last hook follows them.
-      if (i < 18) expect(id.startsWith("after-hook-"), `place ${i + 1}: ${id}`).toBe((i + 1) % 3 === 0);
+      if (i >= 2 && i < 17) expect(id.startsWith("after-hook-"), `place ${i + 1}: ${id}`).toBe((i + 2) % 3 === 0);
     });
     // Each explainer once: its hook cut or its rule cut, never both.
     const slugs = order.map((id) => id.replace(/^after-(?:hook-)?\d+-/, ""));
@@ -195,9 +206,8 @@ describe("the offered order", () => {
     // With only some hooks recorded, those take every third place and the rest stay rule cuts.
     const two = STRATEGY_HOOKS.map((h, i) => ({ ...h, recorded: i < 2 }));
     const partial = afterTheTradeOrder(two);
-    expect(partial.filter((id) => id.startsWith("after-hook-"))).toEqual([HOOK_CUTS[0]!.planId, HOOK_CUTS[1]!.planId]);
-    expect(partial[2]).toBe(HOOK_CUTS[0]!.planId);
-    expect(partial[5]).toBe(HOOK_CUTS[1]!.planId);
+    expect(partial.filter((id) => id.startsWith("after-hook-"))).toEqual([HOOK_CUTS[1]!.planId]);
+    expect(partial[4]).toBe(HOOK_CUTS[1]!.planId);
   });
 
   it("never offers two near-copies, and treats each cut as a near-copy of its own explainer (a made explainer hides its cut)", () => {

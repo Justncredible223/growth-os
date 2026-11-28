@@ -1266,7 +1266,7 @@ export const PILOT_20 = batch3Plan({
   slug: "the-floor-doesnt-come-back-down",
   title: "Up $40 net. Still $60 under its own floor.",
   series: "Read the Rule",
-  topic: "A trailing drawdown floor set by a past peak, not by today's balance",
+  topic: "A sample trailing-drawdown account that is up net but still below its floor",
   scenes: [
     {
       narration: "Best day ever: +$3,100. Then -$3,060.",
@@ -1286,7 +1286,7 @@ export const PILOT_20 = batch3Plan({
       narration: "Buffer to the floor: $-60. Equity is already below the trailing floor -- what happens next varies by firm. Health: 45 of 100, caution.",
       headline: "$-60 buffer to the floor",
       caption: "Health 45 of 100. Caution.",
-      takeaway: "A trailing floor is set by the peak, not by today's balance.",
+      takeaway: "Trailing drawdown behavior depends on the firm's calculation rules.",
       topics: ["trailing_drawdown"],
       asset: {
         id: HS_TRAILING_REC,
@@ -1307,7 +1307,7 @@ export const PILOT_20 = batch3Plan({
       narration: "Know where your own floor actually sits.",
       headline: "Know your real floor.",
       caption: "Check yours at fillbookhq.com.",
-      takeaway: "A peak can set a floor that doesn't move back down.",
+      takeaway: "Trailing drawdown behavior depends on the firm's calculation rules.",
       topics: ["trailing_drawdown"],
     },
   ],
@@ -1499,7 +1499,7 @@ const HIGHSTAKES_COPY: Record<string, { captionBody: string; youtubeTitle: strin
     cta: "Try it free on your own account for 14 days",
   },
   [PILOT_20.planId]: {
-    captionBody: "A trailing floor is set by the account's own peak, not by today's balance -- so a net-positive account can still be in breach. Demo account, based on recorded trades and configured rules.",
+    captionBody: "Trailing drawdown behavior depends on the firm's calculation rules. Here a net-positive sample account is still in breach. Demo account, based on recorded trades and configured rules.",
     youtubeTitle: "Up $40 Net, Still Below the Floor: A Trailing Drawdown Explained",
     cta: "Try it free on your own account for 14 days",
   },

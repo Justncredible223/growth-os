@@ -1,4 +1,5 @@
 import { EXPLAINER_PILOTS, EXPLAINERS_OFFERED } from "./explainers.js";
+import { heldReason } from "./heldPlans.js";
 import { STRATEGIES } from "./strategyVideos.js";
 import type { Overlay, ScenarioId, StrategyChartSpec } from "./strategyCharts.js";
 import { OFFICIAL_HANDLE, type SceneSpec, type ScenePlan } from "./types.js";
@@ -37,10 +38,15 @@ export const CLOSE_LINE = "Review your trades and prop-firm rules with Fillbook.
 export const KEPT_BEATS = [1, 2, 3, 7, 8, 9] as const;
 
 /**
- * Explainers whose cut keeps other beats. explain-19: beat 2's recording is stale (STALE_VOICE_PARTS), so until it is recorded again
- * the cut uses "The trap" (beat 6) after the turn. Every part it plays is already recorded and says the current line.
+ * Explainers whose cut keeps other beats because a usual one has a stale recording (STALE_VOICE_PARTS). Every part these play is
+ * already recorded and says the current line. explain-19: beat 2 is stale, so "The trap" (beat 6) follows the turn. explain-01:
+ * beat 7 ("What to check") is stale, so "The rule" (beat 4) takes its place. explain-06 has no accurate recorded teaching line
+ * left, so its cuts are held (heldPlans.ts) rather than substituted.
  */
-const KEPT_BEATS_OVERRIDES: Readonly<Record<string, readonly number[]>> = { "explain-19-trailing-floor": [1, 3, 6, 7, 8, 9] };
+const KEPT_BEATS_OVERRIDES: Readonly<Record<string, readonly number[]>> = {
+  "explain-01-copy-trading-risk": [1, 2, 3, 4, 8, 9],
+  "explain-19-trailing-floor": [1, 3, 6, 7, 8, 9],
+};
 
 /** The beats the cut of this explainer keeps. */
 export const keptBeatsOf = (explainerId: string): readonly number[] => KEPT_BEATS_OVERRIDES[explainerId] ?? KEPT_BEATS;
@@ -67,15 +73,16 @@ export interface StrategyHook {
  * Seven hooks, each a question a trader asks about the account before or after a common situation. All seven recorded
  * 2026-11-15 on the owner's yes: ElevenLabs, Jessica Anne Bogart, Eleven v4, stability 50%, similarity 89%, MP3 44.1 kHz
  * 192 kbps, one line per file, VWAP typed "vee-wap". Pace 2.5-3.3 words/s against 2.82 for the explainers' teaching lines.
+ * 2026-11-28: the first hook's line was corrected, so its recording is stale (not recorded) and both explain-06 cuts are held.
  */
 export const STRATEGY_HOOKS: readonly StrategyHook[] = [
   {
     explainer: "explain-06-drawdown-vs-loss-limit",
     chartFrom: "orb-range-trigger",
-    headline: "2 limits, not 1. Which to watch?",
-    caption: "A prop account can have two limits at once. Check which one is closer today.",
-    say: "Your account has two limits, not one, so which one is closer to being hit today?",
-    recorded: true,
+    headline: "Only 1 limit to watch? It varies.",
+    caption: "Trading limits vary by firm and account type.",
+    say: "Trading limits vary by firm and account type, so which one is closest on your account today?",
+    recorded: false,
   },
   {
     explainer: "explain-03-moving-stops",
@@ -251,10 +258,12 @@ const ruleCutFor = (explainerId: string): string => RULE_CUTS[EXPLAINERS_OFFERED
 /**
  * The offered order. Each explainer appears once: as its hook cut when that hook is recorded, otherwise as its rule cut.
  * Rule cuts keep the explainers' day order; recorded hook cuts take every third place (two rule cuts, then one hook cut)
- * while any are left, and remaining cuts follow in order. With no hook recorded this is simply the 20 rule cuts.
+ * while any are left, and remaining cuts follow in order. A held cut (heldPlans.ts) is dropped from its place after the order
+ * is built, so the other videos keep their neighbours, and its explainer does not appear.
  */
 export function afterTheTradeOrder(hooks: readonly StrategyHook[] = STRATEGY_HOOKS): string[] {
-  const recorded = hooks.map((h, i) => ({ h, i })).filter(({ h }) => h.recorded);
+  // A held hook keeps its place while the order is built (and so does not fall back to its explainer's rule cut), then is dropped.
+  const recorded = hooks.map((h, i) => ({ h, i })).filter(({ h, i }) => h.recorded || heldReason(HOOK_CUTS[i]!) !== null);
   const hooked = new Set(recorded.map(({ h }) => h.explainer));
   const rules = EXPLAINERS_OFFERED.filter((id) => !hooked.has(id)).map(ruleCutFor);
   const hookIds = recorded.map(({ i }) => HOOK_CUTS[i]!.planId);
@@ -266,7 +275,7 @@ export function afterTheTradeOrder(hooks: readonly StrategyHook[] = STRATEGY_HOO
     else if (r < rules.length) out.push(rules[r++]!);
     else out.push(hookIds[k++]!);
   }
-  return out;
+  return out.filter((id) => heldReason(AFTER_THE_TRADE_PILOTS.find((p) => p.planId === id)!) === null);
 }
 
 export const AFTER_THE_TRADE_ORDER: readonly string[] = afterTheTradeOrder();

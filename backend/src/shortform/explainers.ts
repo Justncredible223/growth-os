@@ -23,11 +23,32 @@ export const EXPLAINER_SERIES = "Explained";
 /** The ElevenLabs voice the explainers are recorded in (owner: a female voice, "the best one"; chosen 2026-10-17 as the most-used American female narration voice in the library). */
 export const EXPLAINER_VOICE = "Jessica Anne Bogart - A VO Professional; now cloned!";
 /**
- * Recorded voice parts that no longer say what their beat says. They are never played (suppliedVoice.ts) and no offered cut may use
- * one (afterTheTrade.ts). Remove a name only when a new recording of the current line has replaced the file.
- * 2026-11-28: explain-19 beat 2 still says the unsupported "most firms close the account" claim.
+ * Recorded voice parts that no longer say what their beat says. They are never played (suppliedVoice.ts), no offered cut may use one
+ * (afterTheTrade.ts), and a plan that needs one is held (heldPlans.ts). Remove a name only when a new recording of the current line
+ * has replaced the file.
+ *
+ * 2026-11-28, claims the recording still speaks: "most firms close the account" (explain-19-2); two limits or a daily loss limit on
+ * every account (explain-01-5 and -7, explain-06-4 to -7, after-hook-01); a profit target needed for every payout or pass
+ * (explain-13-4, explain-18-4); a trailing floor that never moves down (explain-19-4, and -5 which follows from it).
+ * Wording changed after recording (found by comparing the text at each file's commit with today's): explain-08-4 and -5, daily-02-1.
  */
-export const STALE_VOICE_PARTS: readonly string[] = ["explain-19-trailing-floor-2"];
+export const STALE_VOICE_PARTS: readonly string[] = [
+  "after-hook-01-drawdown-vs-loss-limit-1",
+  "daily-02-orb-setup-1",
+  "explain-01-copy-trading-risk-5",
+  "explain-01-copy-trading-risk-7",
+  "explain-06-drawdown-vs-loss-limit-4",
+  "explain-06-drawdown-vs-loss-limit-5",
+  "explain-06-drawdown-vs-loss-limit-6",
+  "explain-06-drawdown-vs-loss-limit-7",
+  "explain-08-edge-score-4",
+  "explain-08-edge-score-5",
+  "explain-13-profit-target-4",
+  "explain-18-near-the-target-4",
+  "explain-19-trailing-floor-2",
+  "explain-19-trailing-floor-4",
+  "explain-19-trailing-floor-5",
+];
 /** A teaching card holds about this long before the real narration length replaces it. */
 export const TEACH_SECONDS = 4.5;
 
@@ -154,9 +175,9 @@ export const EXPLAINERS: readonly ExplainerInput[] = [
     topic: "Copying a trade across prop accounts: the same size on each account means the same loss on each",
     teach: [
       { headline: "Copying a trade copies the risk.", caption: "The same size on two accounts is the same loss twice.", say: "Copying one trade to two accounts copies the risk as well as the reward.", take: "A copied trade carries its risk to every account." },
-      { headline: "Each account has its own limit.", caption: "One loss can fit one account's room and break another's.", say: "Each account has its own loss limit, so one loss can fit one account and break another.", take: "Every account has its own room." },
+      { headline: "Limits vary by account.", caption: "Trading limits vary by firm and account type.", say: "Trading limits vary by firm and account type.", take: "Trading limits vary by account." },
       { headline: "The trap: sizing for the big one.", caption: "The account with the least room left sets a safe size.", say: "The trap is sizing for the account with the most room, when the one with the least room sets the safe size.", take: "Size for the account with the least room." },
-      { headline: "Check every account first.", caption: "Look at each account's buffer and today's loss limit before copying.", say: "Before copying a trade, check each account's buffer and today's loss limit.", take: "Check each account before copying." },
+      { headline: "Check every account first.", caption: "Look at each account's buffer and any daily loss limit before copying.", say: "Before copying a trade, check each account's buffer and any daily loss limit it has.", take: "Check each account before copying." },
     ],
   },
   {
@@ -213,13 +234,13 @@ export const EXPLAINERS: readonly ExplainerInput[] = [
     slug: "drawdown-vs-loss-limit",
     view: "Fillbook's Account Health shows your buffer.",
     source: "fresh-17-690-left",
-    title: "Drawdown buffer vs daily loss limit on a funded account",
-    topic: "A funded account's drawdown buffer next to its daily loss limit, and which one runs out first",
+    title: "Drawdown buffer and daily loss limit on a sample account",
+    topic: "A sample funded account's drawdown buffer next to its daily loss limit, and which one is smaller",
     teach: [
-      { headline: "Two limits, two jobs.", caption: "The buffer is room above the floor. The loss limit resets each day.", say: "A funded account has two limits: the room above the drawdown floor, and a daily loss limit that resets.", take: "Buffer and loss limit are different." },
-      { headline: "The smaller one is the real limit.", caption: "Whichever runs out first ends the day or the account.", say: "Whichever of the two is smaller is the one that actually limits how much you can lose today.", take: "The smaller limit is the real one." },
-      { headline: "The trap: watching only one.", caption: "A daily limit can still show room after the buffer is nearly gone.", say: "The trap is watching only the daily limit, which can still show room after the buffer is nearly gone.", take: "Watch both numbers." },
-      { headline: "Check both before the open.", caption: "Write down the buffer and today's loss limit, then trade the smaller.", say: "Before the open, write down the buffer and today's loss limit, and treat the smaller one as your limit.", take: "Treat the smaller number as the limit." },
+      { headline: "Limits vary by firm.", caption: "Trading limits vary by firm and account type.", say: "Trading limits vary by firm and account type.", take: "Trading limits vary." },
+      { headline: "Where both apply: the smaller.", caption: "Where a buffer and a daily limit both apply, check which runs out first.", say: "Where both limits apply, the smaller of the two is the one that limits how much you can lose today.", take: "Where both apply, use the smaller." },
+      { headline: "The trap: watching only one.", caption: "Where a daily limit applies, it can show room after the buffer is nearly gone.", say: "Where a daily limit applies, watching only that limit can hide a buffer that is nearly gone.", take: "Watch every number that applies." },
+      { headline: "Check your limits before the open.", caption: "Write down the buffer and any daily loss limit, then use the smallest.", say: "Before the open, write down the buffer and any daily loss limit, and treat the smallest as your limit.", take: "Treat the smallest number as the limit." },
     ],
   },
   {
@@ -309,7 +330,7 @@ export const EXPLAINERS: readonly ExplainerInput[] = [
     title: "How close is close to a prop firm profit target?",
     topic: "A sample funded account's progress toward its profit target, and the gap still left",
     teach: [
-      { headline: "A target is a finish line.", caption: "Evaluations and payouts often need a set amount of profit first.", say: "A profit target is the amount an account has to make before a payout or a pass.", take: "A target is a set amount." },
+      { headline: "Payout rules vary by account.", caption: "Payout eligibility depends on the firm's account rules.", say: "Payout eligibility depends on the firm's account rules.", take: "Payout rules differ by account." },
       { headline: "The last part is the hardest.", caption: "Near the end, every trade feels like it could finish the job.", say: "The last part of a target is often the hardest, because every trade starts to feel decisive.", take: "The end of a target is tense." },
       { headline: "The trap: rushing the gap.", caption: "Sizing up to close the gap can undo weeks of progress.", say: "The trap is sizing up to close the gap faster, which can undo weeks of progress in one day.", take: "Don't rush the last stretch." },
       { headline: "Track the gap, not the dream.", caption: "Write down the amount left and your normal daily pace.", say: "Write down the amount left and your normal daily pace, and let the gap close at that pace.", take: "Close the gap at your pace." },
@@ -371,7 +392,7 @@ export const EXPLAINERS: readonly ExplainerInput[] = [
     title: "98% of the target is not a pass",
     topic: "A sample evaluation account near the end: ten green days and a target not yet reached",
     teach: [
-      { headline: "Almost there is not there.", caption: "An evaluation counts the target as reached or not reached.", say: "An evaluation counts the target as reached or not, so almost there still means not yet.", take: "Almost there is not passed." },
+      { headline: "Passing rules vary by firm.", caption: "Passing depends on the firm's account rules.", say: "Passing depends on the firm's account rules.", take: "Check your firm's passing rules." },
       { headline: "The last day carries pressure.", caption: "Close to the line, one trade can feel like the whole evaluation.", say: "Close to the line, one trade starts to feel like the whole evaluation.", take: "The last trades feel heavier." },
       { headline: "The trap: a big final trade.", caption: "Going big to finish can turn a near pass into a loss.", say: "The trap is one big final trade to finish it, which can turn a near pass into a step back.", take: "Don't size up to finish." },
       { headline: "Trade the last day normally.", caption: "Keep your usual size and let the target come at your pace.", say: "Keep your usual size on the final days and let the target arrive at your normal pace.", take: "Keep your usual size." },
@@ -382,10 +403,10 @@ export const EXPLAINERS: readonly ExplainerInput[] = [
     view: "Fillbook's Account Health shows your buffer.",
     source: "fresh-05-below-the-floor",
     title: "Trailing drawdown explained: how the floor moves",
-    topic: "A trailing drawdown floor set by the account's peak, and an account that fell below it",
+    topic: "A sample trailing-drawdown account whose equity fell below its floor",
     teach: [
-      { headline: "The floor follows your peak.", caption: "A trailing floor moves up with your best balance, never back down.", say: "A trailing drawdown floor follows your peak balance up, and it never comes back down.", take: "The floor follows the peak." },
-      { headline: "Up money, less room.", caption: "After a big day, the floor rises and the room left can shrink.", say: "So after a big winning day the floor rises with it, and your room to lose can shrink.", take: "A big day raises the floor." },
+      { headline: "Trailing rules vary by firm.", caption: "Trailing drawdown behavior depends on the firm's calculation rules.", say: "Trailing drawdown behavior depends on the firm's calculation rules.", take: "Check how your floor is calculated." },
+      { headline: "Up money, less room.", caption: "After a big day, a trailing floor can rise and the room left can shrink.", say: "After a big winning day, a trailing floor can rise, and your room to lose can shrink.", take: "A big day can raise the floor." },
       { headline: "The trap: watching the balance.", caption: "A balance that is up says nothing about the distance to the floor.", say: "The trap is watching the balance, which can be up while the distance to the floor is small.", take: "Watch the distance to the floor." },
       { headline: "Know your floor every morning.", caption: "Write down where the floor is and how far the balance is above it.", say: "Every morning, write down where the floor is and how far your balance sits above it.", take: "Check the floor daily." },
     ],
@@ -456,15 +477,15 @@ export const EXPLAINERS: readonly ExplainerInput[] = [
   },
   {
     slug: "two-limits",
-    hook: { headline: "$1,725 of room. But only $1,000?", caption: "A prop account has two limits before the first trade of the day.", say: "There is $1,725 of room, but only $1,000 to lose today, so which one decides?", take: "Two limits, one ends the day." },
+    hook: { headline: "$1,725 of room. But only $1,000?", caption: "Trading limits vary by firm and account type.", say: "There is $1,725 of room, but only $1,000 to lose today, so which one decides?", take: "Limits differ from firm to firm." },
     source: "fresh-01-two-limits",
-    title: "Two limits on your account: which one decides today?",
+    title: "Buffer or loss limit: which is smaller on this sample account?",
     topic: "The buffer to the drawdown floor against today's loss limit",
     teach: [
-      { headline: "Two limits before the open.", caption: "Room above the floor, and a loss limit that resets each day.", say: "Before the open, a prop account has two limits: room above the floor, and today's loss limit.", take: "There are two limits." },
-      { headline: "The smaller one decides.", caption: "Whichever is smaller is how much you can actually lose today.", say: "Whichever of the two is smaller is how much you can actually lose today.", take: "The smaller limit decides." },
-      { headline: "The trap: reading one number.", caption: "Plenty of daily room can hide a thin buffer, and the reverse.", say: "The trap is reading just one number, when plenty of daily room can hide a thin buffer.", take: "Read both limits." },
-      { headline: "Write both down each morning.", caption: "Note both limits and treat the smaller as today's stop.", say: "Each morning, note both limits and treat the smaller one as today's line.", take: "Treat the smaller as today's line." },
+      { headline: "Limits vary by firm.", caption: "Trading limits vary by firm and account type.", say: "Trading limits vary by firm and account type.", take: "Check which limits apply." },
+      { headline: "Where both apply: the smaller.", caption: "Where both apply, whichever is smaller is how much you can lose today.", say: "Where both limits apply, whichever is smaller is how much you can actually lose today.", take: "Where both apply, the smaller decides." },
+      { headline: "The trap: reading one number.", caption: "Where both apply, plenty of daily room can hide a thin buffer, and the reverse.", say: "The trap is reading just one number, because where both apply, daily room can hide a thin buffer.", take: "Read every limit you have." },
+      { headline: "Write your limits down daily.", caption: "Note the limits your account has and treat the smallest as today's stop.", say: "Each morning, note the limits your account has and treat the smallest one as today's line.", take: "Treat the smallest as today's line." },
     ],
   },
   {

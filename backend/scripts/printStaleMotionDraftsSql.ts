@@ -8,12 +8,16 @@
  * becomes unrenderable, so this retires them, exactly as pressing Reject does, and the concept can be requested again
  * and drafted fresh. Drafts that already rendered a video are left alone.
  *
- *   npx tsx scripts/printStaleMotionDraftsSql.ts
+ *   npx tsx scripts/printStaleMotionDraftsSql.ts                 (every chart-card concept)
+ *   npx tsx scripts/printStaleMotionDraftsSql.ts <planId> ...    (only these plans, of any layout)
  */
 import { computeScenePlanHash } from "../src/shortform/scenePlan.js";
 import { MOTION_SCENE_PLANS, isChartPlan } from "../src/shortform/motionPlans.js";
 
-const values = MOTION_SCENE_PLANS.filter(isChartPlan).map((p) => `    ('${p.planId}', '${computeScenePlanHash(p)}')`).join(",\n");
+const named = process.argv.slice(2);
+const unknown = named.filter((id) => !MOTION_SCENE_PLANS.some((p) => p.planId === id));
+if (unknown.length > 0) throw new Error(`Unknown plan id: ${unknown.join(", ")}`);
+const values = MOTION_SCENE_PLANS.filter((p) => (named.length > 0 ? named.includes(p.planId) : isChartPlan(p))).map((p) => `    ('${p.planId}', '${computeScenePlanHash(p)}')`).join(",\n");
 
 const staleCtes = `current_plans(plan_id, hash) as (
   values

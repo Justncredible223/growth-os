@@ -128,11 +128,11 @@ export function pilot19StoryPlan(): ScenePlan {
         zoom: zoom(PAYOUT, { x: 500, y: 1392, w: 346, h: 96 }, { x: 550, y: 1400, w: 186, h: 72 }, "p19s-c2", "Worst day: -$1,504.04.", "calendar.worst_day", P19_CAL),
       },
       {
-        sceneId: "p19s-s3-plain", narration: "The profit target is what you have to reach before a payout.", takeaway: "What the profit target is.", headline: "The target is the line to clear.", caption: "Before a payout.", seconds: 3.4,
-        claimText: "A profit target is the amount an account has to reach before a payout is available.",
+        sceneId: "p19s-s3-plain", narration: "Payout eligibility depends on the firm's account rules.", takeaway: "What payout eligibility depends on.", headline: "Payout rules vary by account.", caption: "Check your firm's rules.", seconds: 3.4,
+        claimText: "Payout eligibility depends on the firm's account rules.",
       },
       {
-        sceneId: "p19s-s4-so", narration: "And the account is still $1,484 short of it.", takeaway: "How far from the target.", headline: "$1,484 still to go.", caption: "Short of the target.", seconds: 3.2,
+        sceneId: "p19s-s4-so", narration: "And the account is still $1,484 short of its target.", takeaway: "How far from the target.", headline: "$1,484 still to go.", caption: "Short of the target.", seconds: 3.2,
         zoom: zoom(PAYOUT, { x: 126, y: 526, w: 620, h: 50 }, { x: 136, y: 531, w: 599, h: 38 }, "p19s-c4", "Net P&L 7515.96 of the 9000 target: $1,484.04 to go.", "payouts.to_go", P19_PAY),
       },
       {
@@ -171,8 +171,8 @@ export function pilot21StoryPlan(): ScenePlan {
         zoom: zoom(FINALDAY, { x: 71, y: 1496, w: 681, h: 52 }, { x: 81, y: 1503, w: 661, h: 38 }, "p21s-c2", "Profit target $3,000.00, currently $2,940.00 (98%).", "rules.target_progress", P21_RULES),
       },
       {
-        sceneId: "p21s-s3-plain", narration: "The profit target is the amount you have to reach to pass.", takeaway: "What the profit target is.", headline: "The target is the number to pass.", caption: "It is what you must reach.", seconds: 3.2,
-        claimText: "A profit target is the amount an evaluation account has to reach to pass.",
+        sceneId: "p21s-s3-plain", narration: "Passing depends on the firm's account rules.", takeaway: "What passing depends on.", headline: "Passing rules vary by firm.", caption: "Check your firm's rules.", seconds: 3.2,
+        claimText: "Passing depends on the firm's account rules.",
       },
       {
         sceneId: "p21s-s4-question", narration: "So what does the next day look like?", takeaway: "What the next session decides.", headline: "So what does day 11 look like?", caption: "Ten days in. Not done.", seconds: 2.8,
