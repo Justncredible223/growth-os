@@ -13,7 +13,8 @@ import { runProspectingSearch } from "../src/prospecting/prospectingSearch.js";
 import { SupabaseProspectingRepository } from "../src/prospecting/supabaseProspectingRepository.js";
 import { prospectingRunExtras } from "../src/prospecting/prospectingRunDeps.js";
 import { recordSyncAttempt, recordSyncSuccess, recordSyncFailure } from "../src/lib/integrationHealth.js";
-import { recordConversionEvent, CONVERSION_EVENT_TYPES, type ConversionEventType } from "../src/attribution/conversionEvents.js";
+import { recordConversionEvent } from "../src/attribution/conversionEvents.js";
+import { parseFillbookEvent } from "../src/attribution/funnelContract.js";
 import { recordLinkClick, isAllowedRedirectTarget } from "../src/attribution/linkClicks.js";
 
 function isoDate(d: Date): string {
@@ -100,18 +101,13 @@ async function handleLinkClickRedirect(req: VercelRequest, res: VercelResponse):
   res.end();
 }
 
-function isConversionEventType(v: unknown): v is ConversionEventType {
-  return typeof v === "string" && (CONVERSION_EVENT_TYPES as string[]).includes(v);
-}
-
 /**
  * Server-to-server webhook from FillbookHQ -- POST
  * /api/ingest?source=fillbook_signup, body `{ event_type, external_event_id,
  * subject_hash, utm_*, event_touch_utm_*, referral_code, occurred_at }`.
  *
  * Growth loop (2026-09-18): now called from FillbookHQ's own SERVER-side
- * sync cron (`frontend/src/lib/growthOsSync.ts` + its Vercel Cron endpoint
- * on FillbookHQ's project), not a client-side fetch -- the previous
+ * sync (`frontend/api/_lib/growthOsSync.ts` on FillbookHQ's project), not a client-side fetch -- the previous
  * client-beacon approach (growthOs.ts's notifyGrowthOsSignup, now removed)
  * shipped FILLBOOK_WEBHOOK_SECRET in FillbookHQ's browser bundle, which a
  * server-side caller no longer needs to. Every event_type
@@ -125,6 +121,9 @@ function isConversionEventType(v: unknown): v is ConversionEventType {
  * database (see docs/ARCHITECTURE.md's isolation goal), and never any
  * PII: only utm_*, referral_code, a pseudonymous subject_hash, and a
  * timestamp are ever accepted, no email/user_id.
+ *
+ * What is accepted, and what is refused with 400 (an unknown event type is
+ * never turned into a signup), is in attribution/funnelContract.ts.
  */
 async function handleFillbookSignupWebhook(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (req.method !== "POST") {
@@ -143,28 +142,15 @@ async function handleFillbookSignupWebhook(req: VercelRequest, res: VercelRespon
     return;
   }
 
-  const body = (req.body ?? {}) as Record<string, unknown>;
-  const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
-  const eventType = isConversionEventType(body.event_type) ? body.event_type : "signup";
+  const parsed = parseFillbookEvent(req.body);
+  if (!parsed.ok) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
 
   try {
     const client = getServiceClient();
-    const result = await recordConversionEvent(client, {
-      source: "fillbook_signup",
-      eventType,
-      externalEventId: str(body.external_event_id),
-      subjectHash: str(body.subject_hash),
-      utmSource: str(body.utm_source),
-      utmMedium: str(body.utm_medium),
-      utmCampaign: str(body.utm_campaign),
-      utmContent: str(body.utm_content),
-      eventTouchUtmSource: str(body.event_touch_utm_source),
-      eventTouchUtmMedium: str(body.event_touch_utm_medium),
-      eventTouchUtmCampaign: str(body.event_touch_utm_campaign),
-      eventTouchUtmContent: str(body.event_touch_utm_content),
-      referralCode: str(body.referral_code),
-      occurredAt: str(body.occurred_at) ?? new Date().toISOString(),
-    });
+    const result = await recordConversionEvent(client, parsed.event);
     res.status(200).json({ recorded: true, inserted: result.inserted });
   } catch (err) {
     res.status(500).json({ error: errorMessage(err) });

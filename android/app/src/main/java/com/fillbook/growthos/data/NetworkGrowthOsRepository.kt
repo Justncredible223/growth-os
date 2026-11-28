@@ -175,9 +175,23 @@ class NetworkGrowthOsRepository(
                                 signups = ch.getInt("signups"),
                                 activated = ch.getInt("activated"),
                                 firstPaidConversions = ch.getInt("firstPaidConversions"),
+                                onboardingCompleted = if (ch.has("onboardingCompleted")) ch.getInt("onboardingCompleted") else null,
                             )
                         },
                         attributionNote = gl.getString("attributionNote"),
+                        funnelUnknown = gl.getString("funnelConnectionStatus") == "unknown",
+                        onboardingCompleted = if (gl.has("onboardingCompleted")) gl.getInt("onboardingCompleted") else null,
+                        lastReceivedAt = gl.optStringOrNull("lastReceivedAt"),
+                        reportingSince = gl.optStringOrNull("reportingSince"),
+                        firstTradeCohort = gl.optJSONObject("firstTradeCohort")?.let { c ->
+                            FirstTradeCohort(
+                                days = c.getInt("days"),
+                                maturedRegistrations = c.getInt("maturedRegistrations"),
+                                withFirstTrade = c.getInt("withFirstTrade"),
+                                rate = if (c.isNull("rate")) null else c.getDouble("rate"),
+                            )
+                        },
+                        subscriptionsStartedNote = gl.optStringOrNull("subscriptionsStartedNote"),
                     )
                 },
             ),
@@ -187,6 +201,8 @@ class NetworkGrowthOsRepository(
                 AttributionSummary(
                     signupsLast7Days = attr.optInt("signupsLast7Days", 0),
                     topSource = attr.optStringOrNull("topSource"),
+                    funnelConnectionStatus = attr.optStringOrNull("funnelConnectionStatus"),
+                    lastReceivedAt = attr.optStringOrNull("lastReceivedAt"),
                 )
             } ?: AttributionSummary(0, null),
         )

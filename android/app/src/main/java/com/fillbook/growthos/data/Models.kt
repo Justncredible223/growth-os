@@ -147,6 +147,22 @@ data class GrowthLoopSummary(
     val activeSubscriptionsUnavailableReason: String,
     val byChannel: List<GrowthLoopChannelBreakdown>,
     val attributionNote: String,
+    /** True when the server could not read the funnel rows: unknown, not zero. */
+    val funnelUnknown: Boolean = false,
+    /** Null from a server that predates the field. */
+    val onboardingCompleted: Int? = null,
+    val lastReceivedAt: String? = null,
+    val reportingSince: String? = null,
+    val firstTradeCohort: FirstTradeCohort? = null,
+    val subscriptionsStartedNote: String? = null,
+)
+
+/** Registrations at least [days] old, and how many of them traded within [days] days. [rate] is null when none is old enough. */
+data class FirstTradeCohort(
+    val days: Int,
+    val maturedRegistrations: Int,
+    val withFirstTrade: Int,
+    val rate: Double?,
 )
 
 data class GrowthLoopChannelBreakdown(
@@ -155,6 +171,7 @@ data class GrowthLoopChannelBreakdown(
     val signups: Int,
     val activated: Int,
     val firstPaidConversions: Int,
+    val onboardingCompleted: Int? = null,
 )
 
 /** Where the daily video is, for the Home card (backend: src/video/todaysVideo.ts). */
@@ -197,6 +214,9 @@ data class HomeSummary(
 data class AttributionSummary(
     val signupsLast7Days: Int,
     val topSource: String?,
+    /** "connected", "not_yet_connected" or "unknown"; null from a server that predates the field. */
+    val funnelConnectionStatus: String? = null,
+    val lastReceivedAt: String? = null,
 )
 
 enum class TodayXPostState { EMPTY, RUNNING, READY, HANDED_OFF, POSTED, FAILED }

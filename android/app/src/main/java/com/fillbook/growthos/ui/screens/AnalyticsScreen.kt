@@ -165,6 +165,9 @@ fun AnalyticsScreen(repo: GrowthOsRepository) {
     }
 }
 
+/** An ISO time from the server as "2026-11-28 14:05 UTC". */
+private fun shortTime(iso: String): String = iso.take(16).replace('T', ' ') + " UTC"
+
 @Composable
 private fun GrowthLoopSection(growthLoop: com.fillbook.growthos.data.GrowthLoopSummary?) {
     GrowthCard {
@@ -179,16 +182,31 @@ private fun GrowthLoopSection(growthLoop: com.fillbook.growthos.data.GrowthLoopS
 
         if (!growthLoop.funnelConnected) {
             InsetRow {
-                Text("NOT YET CONNECTED", style = MaterialTheme.typography.labelMedium, color = Warning)
+                Text(if (growthLoop.funnelUnknown) "UNKNOWN" else "NOT YET CONNECTED", style = MaterialTheme.typography.labelMedium, color = Warning)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "FillbookHQ hasn't delivered any signup/activation/trade/paid events yet -- this is different from a genuine zero. Once its sync runs at least once, real counts appear here.",
+                    if (growthLoop.funnelUnknown) {
+                        "The funnel records could not be read just now. This is not a zero; pull to refresh."
+                    } else {
+                        "FillbookHQ hasn't delivered any funnel events yet -- this is different from a genuine zero. Once its sync delivers, real counts appear here."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = TextTertiary,
                 )
             }
             Spacer(Modifier.height(8.dp))
+        } else {
+            growthLoop.lastReceivedAt?.let {
+                Text("Last received ${shortTime(it)}", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
+            }
+            growthLoop.reportingSince?.let {
+                Text("Counting from ${shortTime(it)}; earlier is unknown", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
+            }
+            Spacer(Modifier.height(8.dp))
         }
+
+        // A funnel that is not connected, or could not be read, shows no numbers at all.
+        fun funnelValue(count: Int?): String = if (growthLoop.funnelConnected && count != null) count.toString() else "Unknown"
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MetricTile("Published", growthLoop.publishedContentCount.toString(), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
@@ -196,17 +214,30 @@ private fun GrowthLoopSection(growthLoop: com.fillbook.growthos.data.GrowthLoopS
         }
         Spacer(Modifier.height(10.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetricTile("Signups", growthLoop.signups.toString(), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
-            MetricTile("Activated", growthLoop.activated.toString(), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
-            MetricTile("First paid", growthLoop.firstPaidConversions.toString(), Icons.Filled.Payments, modifier = Modifier.weight(1f))
+            MetricTile("Registrations", funnelValue(growthLoop.signups), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
+            MetricTile("Onboarding completed", funnelValue(growthLoop.onboardingCompleted), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
         }
         Spacer(Modifier.height(10.dp))
-        MetricTile(
-            "Cost per signup",
-            growthLoop.costPerSignup?.let { "$%.2f".format(it) } ?: "N/A (0 signups)",
-            Icons.Filled.AttachMoney,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetricTile("Activated (first trade)", funnelValue(growthLoop.activated), Icons.Filled.Inbox, modifier = Modifier.weight(1f))
+            MetricTile("Subscriptions started (not reconciled)", funnelValue(growthLoop.firstPaidConversions), Icons.Filled.Payments, modifier = Modifier.weight(1f))
+        }
+        growthLoop.subscriptionsStartedNote?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+        }
+        growthLoop.firstTradeCohort?.takeIf { growthLoop.funnelConnected }?.let { cohort ->
+            Spacer(Modifier.height(8.dp))
+            val rate = cohort.rate
+            Text(
+                if (rate == null) {
+                    "First trade within ${cohort.days} days: not enough data"
+                } else {
+                    "First trade within ${cohort.days} days: ${"%.0f".format(rate * 100)}% (${cohort.withFirstTrade} of ${cohort.maturedRegistrations} registrations at least ${cohort.days} days old)"
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
 
         if (growthLoop.byChannel.isNotEmpty()) {
             Spacer(Modifier.height(12.dp))
@@ -214,7 +245,12 @@ private fun GrowthLoopSection(growthLoop: com.fillbook.growthos.data.GrowthLoopS
             Spacer(Modifier.height(4.dp))
             growthLoop.byChannel.forEach { ch ->
                 Text(
-                    "${ch.channel}: ${ch.publishedContentCount} published, ${ch.signups} signups, ${ch.activated} activated, ${ch.firstPaidConversions} paid",
+                    "${ch.channel}: ${ch.publishedContentCount} published" +
+                        if (growthLoop.funnelConnected) {
+                            ", ${ch.signups} registrations, ${ch.activated} activated (first trade), ${ch.firstPaidConversions} subscriptions started"
+                        } else {
+                            ""
+                        },
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

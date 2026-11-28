@@ -758,26 +758,36 @@ private data class NextAction(
  * Whether real FillbookHQ signups can be tied back to this project's own
  * outreach -- backed by conversion_events, which the FillbookHQ signup
  * webhook writes to (see backend/src/attribution/). Added so that loop is
- * actually visible on Home instead of a table nobody queries. Zero
- * signups is a genuine, expected early state (the webhook only just
- * started reporting) -- shown plainly rather than hidden, same as this
- * screen's other "nothing yet" states.
+ * actually visible on Home instead of a table nobody queries. "Unknown"
+ * and "not connected yet" are shown as words, never as a zero.
  */
 @Composable
 private fun AttributionCard(attribution: AttributionSummary) {
     GrowthCard {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Column {
+                // Unknown and not-yet-connected are never shown as a zero; a connected count carries its freshness.
+                val status = attribution.funnelConnectionStatus
+                val known = status == null || status == "connected"
                 Text(
-                    "${attribution.signupsLast7Days} signup${if (attribution.signupsLast7Days == 1) "" else "s"} (last 7 days)",
+                    when {
+                        known -> "${attribution.signupsLast7Days} registration${if (attribution.signupsLast7Days == 1) "" else "s"} (last 7 days)"
+                        status == "unknown" -> "Registrations unknown"
+                        else -> "Registrations not connected yet"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextPrimary,
                 )
-                Text(
-                    attribution.topSource?.let { "Top source: $it" } ?: "No attributed signups yet",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextTertiary,
-                )
+                if (known) {
+                    Text(
+                        attribution.topSource?.let { "Top source: $it" } ?: "No attributed registrations yet",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextTertiary,
+                    )
+                }
+                attribution.lastReceivedAt?.let {
+                    Text("Last received ${it.take(16).replace('T', ' ')} UTC", style = MaterialTheme.typography.labelMedium, color = TextTertiary)
+                }
             }
         }
     }

@@ -1,117 +1,196 @@
 import { describe, it, expect } from "vitest";
-import { computeGrowthLoopSummary, type GrowthLoopInput } from "../src/attribution/growthLoopAnalytics";
+import { computeGrowthLoopSummary, homeAttribution, type GrowthLoopConversionRow, type GrowthLoopInput } from "../src/attribution/growthLoopAnalytics";
+import { UNKNOWN_SOURCE, normalizeChannel } from "../src/attribution/funnelContract";
 
-const base: GrowthLoopInput = {
-  windowDays: 7,
-  publications: [],
-  linkClickCount: 0,
-  conversions: [],
-  contentProductionCostUsd: 0,
-  fillbookSyncHasEverDelivered: false,
-};
+const NOW = new Date("2026-11-28T12:00:00.000Z");
+const daysAgo = (d: number): string => new Date(NOW.getTime() - d * 24 * 60 * 60 * 1000).toISOString();
+/** A synthetic subject hash: 64 hex characters, one per fixture person. */
+const person = (n: number): string => n.toString(16).padStart(64, "0");
+
+function row(eventType: string, n: number, ageDays: number, utmSource: string | null = null, over: Partial<GrowthLoopConversionRow> = {}): GrowthLoopConversionRow {
+  return { eventType, utmSource, occurredAt: daysAgo(ageDays), subjectHash: person(n), externalEventId: `${eventType}:${person(n)}`, receivedAt: daysAgo(ageDays), ...over };
+}
+
+const base: GrowthLoopInput = { windowDays: 7, now: NOW, publications: [], linkClickCount: 0, conversions: [], contentProductionCostUsd: 0 };
+const summarize = (conversions: GrowthLoopConversionRow[] | null, over: Partial<GrowthLoopInput> = {}) => computeGrowthLoopSummary({ ...base, conversions, ...over });
+const counts = (s: ReturnType<typeof summarize>) => [s.signups, s.onboardingCompleted, s.activated, s.firstPaidConversions];
 
 describe("computeGrowthLoopSummary", () => {
   it("counts only publications with a real owner-confirmed timestamp, not placeholder rows holding just a destination link", () => {
-    const result = computeGrowthLoopSummary({
-      ...base,
+    const result = summarize([], {
       publications: [
-        { channel: "x", ownerReportedPublishedAt: "2026-09-15T00:00:00Z" },
-        { channel: "youtube", ownerReportedPublishedAt: null }, // placeholder, destination link only
+        { channel: "x", ownerReportedPublishedAt: "2026-11-25T00:00:00Z" },
+        { channel: "youtube", ownerReportedPublishedAt: null },
       ],
     });
     expect(result.publishedContentCount).toBe(1);
   });
 
-  it("counts signups, activated, and first-paid separately by event_type", () => {
-    const result = computeGrowthLoopSummary({
-      ...base,
-      conversions: [
-        { eventType: "signup", utmSource: "x", occurredAt: "t" },
-        { eventType: "signup", utmSource: "x", occurredAt: "t" },
-        { eventType: "activation", utmSource: "x", occurredAt: "t" },
-        { eventType: "first_paid", utmSource: "x", occurredAt: "t" },
-      ],
-    });
-    expect(result.signups).toBe(2);
-    expect(result.activated).toBe(1);
+  it("keeps registrations, onboarding, first trade and subscriptions started apart", () => {
+    const result = summarize([
+      row("signup", 1, 3), row("signup", 2, 3), row("signup", 3, 3), row("signup", 4, 3),
+      row("activation", 1, 2), row("activation", 2, 2), row("activation", 3, 2),
+      row("first_trade", 1, 1), row("first_trade", 2, 1),
+      row("first_paid", 1, 1),
+    ]);
+    expect(counts(result)).toEqual([4, 3, 2, 1]);
+  });
+
+  it("never counts onboarding as activated", () => {
+    const result = summarize([row("signup", 1, 2), row("activation", 1, 1)]);
+    expect(result.onboardingCompleted).toBe(1);
+    expect(result.activated).toBe(0);
+  });
+
+  it("never calls a subscription started trialing or paid", () => {
+    const result = summarize([row("first_paid", 1, 1)]);
     expect(result.firstPaidConversions).toBe(1);
+    expect(result.trialing.status).toBe("unavailable");
+    expect(result.paidSubscriptions.status).toBe("unavailable");
+    expect(result.activeSubscriptions.status).toBe("unavailable");
+    expect(result.activeSubscriptions.reason).toContain("isolated");
+    expect(result.subscriptionsStartedNote).toMatch(/not reconciled/);
+    expect(result.subscriptionsStartedNote).toMatch(/trial/);
   });
 
   it("labels link clicks explicitly, never as 'visitors'", () => {
-    const result = computeGrowthLoopSummary({ ...base, linkClickCount: 42 });
+    const result = summarize([], { linkClickCount: 42 });
     expect(result.trackedLinkClicks).toBe(42);
     expect(result.attributionNote.toLowerCase()).toContain("attributable visits only");
   });
 
-  it("reports funnelConnectionStatus as not_yet_connected when nothing has EVER arrived, distinct from a genuinely-zero window", () => {
-    const result = computeGrowthLoopSummary({ ...base, fillbookSyncHasEverDelivered: false });
-    expect(result.funnelConnectionStatus).toBe("not_yet_connected");
-    expect(result.signups).toBe(0);
-  });
-
-  it("reports funnelConnectionStatus as connected when the sync has delivered before, even if this window is zero", () => {
-    const result = computeGrowthLoopSummary({ ...base, fillbookSyncHasEverDelivered: true });
-    expect(result.funnelConnectionStatus).toBe("connected");
-    expect(result.signups).toBe(0);
-  });
-
-  it("never computes cost-per-signup when signups is zero -- null, not Infinity/NaN, and never a misleading rate", () => {
-    const result = computeGrowthLoopSummary({ ...base, contentProductionCostUsd: 12.5, conversions: [] });
+  it("passes through windowDays, rounds the cost and never turns it into a cost per signup", () => {
+    const result = summarize([row("signup", 1, 1)], { windowDays: 30, contentProductionCostUsd: 1.23456789 });
+    expect(result.windowDays).toBe(30);
+    expect(result.contentProductionCostUsd).toBe(1.234568);
     expect(result.costPerSignup).toBeNull();
   });
 
-  it("computes a real cost-per-signup when the denominator is real", () => {
-    const result = computeGrowthLoopSummary({
-      ...base,
-      contentProductionCostUsd: 10,
-      conversions: [
-        { eventType: "signup", utmSource: "x", occurredAt: "t" },
-        { eventType: "signup", utmSource: "x", occurredAt: "t" },
-      ],
-    });
-    expect(result.costPerSignup).toBe(5);
+  it("keeps every key older app builds require", () => {
+    const result = summarize([]);
+    for (const key of ["windowDays", "publishedContentCount", "trackedLinkClicks", "funnelConnectionStatus", "signups", "activated", "firstPaidConversions", "contentProductionCostUsd", "costPerSignup", "activeSubscriptions", "byChannel", "attributionNote"]) {
+      expect(result, key).toHaveProperty(key);
+    }
   });
 
-  it("always reports active subscriptions as unavailable, with an honest reason, never fabricated from first-paid counts", () => {
-    const result = computeGrowthLoopSummary({
-      ...base,
-      conversions: [{ eventType: "first_paid", utmSource: "x", occurredAt: "t" }],
-    });
-    expect(result.activeSubscriptions.status).toBe("unavailable");
-    expect(result.activeSubscriptions.reason).toContain("isolated");
+  it("never exposes a subject hash or an event id", () => {
+    const result = summarize([row("signup", 1, 10, "x"), row("first_trade", 1, 9)]);
+    expect(JSON.stringify(result)).not.toContain(person(1));
+    expect(JSON.stringify(homeAttribution(result))).not.toContain(person(1));
+  });
+});
+
+describe("unknown is not zero", () => {
+  it("is not connected until a v2 row exists, even with legacy rows stored", () => {
+    const legacy = [
+      row("signup", 1, 1, "x", { externalEventId: "8d0f6f0e-0000-4000-8000-000000000001" }),
+      row("signup", 2, 1, "x", { externalEventId: null, subjectHash: null }),
+    ];
+    const result = summarize(legacy);
+    expect(result.funnelConnectionStatus).toBe("not_yet_connected");
+    expect(result.signups).toBe(0);
+    expect(result.lastReceivedAt).toBeNull();
+    expect(result.reportingSince).toBeNull();
   });
 
-  it("breaks down publications and every event type by channel (utm_source / platform)", () => {
-    const result = computeGrowthLoopSummary({
-      ...base,
-      publications: [
-        { channel: "x", ownerReportedPublishedAt: "t" },
-        { channel: "youtube", ownerReportedPublishedAt: "t" },
-      ],
-      conversions: [
-        { eventType: "signup", utmSource: "x", occurredAt: "t" },
-        { eventType: "signup", utmSource: "youtube", occurredAt: "t" },
-        { eventType: "activation", utmSource: "x", occurredAt: "t" },
-      ],
-    });
-    const x = result.byChannel.find((c) => c.channel === "x")!;
-    const youtube = result.byChannel.find((c) => c.channel === "youtube")!;
-    expect(x).toMatchObject({ publishedContentCount: 1, signups: 1, activated: 1, firstPaidConversions: 0 });
-    expect(youtube).toMatchObject({ publishedContentCount: 1, signups: 1, activated: 0 });
+  it("is connected with a zero window, and says when something last arrived and since when it counts", () => {
+    const result = summarize([row("signup", 1, 40), row("signup", 2, 20, null, { receivedAt: daysAgo(19) })]);
+    expect(result.funnelConnectionStatus).toBe("connected");
+    expect(result.signups).toBe(0);
+    expect(result.lastReceivedAt).toBe(daysAgo(19));
+    expect(result.reportingSince).toBe(daysAgo(40));
   });
 
-  it("excludes conversions with no utm_source from the channel breakdown rather than inventing a channel for them", () => {
-    const result = computeGrowthLoopSummary({
-      ...base,
-      conversions: [{ eventType: "signup", utmSource: null, occurredAt: "t" }],
-    });
-    expect(result.byChannel).toHaveLength(0);
-    expect(result.signups).toBe(1); // still counted in the aggregate total, just not attributable to a channel
+  it("says unknown when the rows could not be read", () => {
+    const result = summarize(null);
+    expect(result.funnelConnectionStatus).toBe("unknown");
+    expect(result.lastReceivedAt).toBeNull();
+    expect(result.firstTradeCohort.rate).toBeNull();
+    expect(homeAttribution(result)).toMatchObject({ funnelConnectionStatus: "unknown", topSource: null });
+  });
+});
+
+describe("what is counted", () => {
+  it("ignores unknown event types and inconsistent rows, which never become registrations", () => {
+    const result = summarize([
+      row("trial_started", 1, 1),
+      row("paid", 2, 1),
+      // The id names another stage than the row.
+      row("signup", 3, 1, null, { externalEventId: `first_trade:${person(3)}` }),
+      // The id belongs to another person.
+      row("signup", 4, 1, null, { externalEventId: `signup:${person(5)}` }),
+      // A raw id where the hash should be.
+      row("signup", 6, 1, null, { subjectHash: "user-123", externalEventId: "signup:user-123" }),
+      row("signup", 7, 1, null, { occurredAt: "not a date" }),
+    ]);
+    expect(counts(result)).toEqual([0, 0, 0, 0]);
+    expect(result.byChannel).toEqual([]);
   });
 
-  it("passes through windowDays and rounds contentProductionCostUsd", () => {
-    const result = computeGrowthLoopSummary({ ...base, windowDays: 30, contentProductionCostUsd: 1.23456789 });
-    expect(result.windowDays).toBe(30);
-    expect(result.contentProductionCostUsd).toBe(1.234568);
+  it("counts a repeated person and stage once", () => {
+    const once = row("signup", 1, 3, "x");
+    const result = summarize([once, once, row("signup", 1, 1, "x"), row("first_paid", 1, 2), row("first_paid", 1, 1)]);
+    expect(result.signups).toBe(1);
+    expect(result.firstPaidConversions).toBe(1);
+  });
+
+  it("files an event under the time it happened, so a late delivery or a repeat does not raise this period", () => {
+    const result = summarize([
+      row("signup", 1, 30, "x", { receivedAt: daysAgo(0) }),
+      // A re-subscribe delivered again with a new time: the first one is what counts.
+      row("first_paid", 1, 20),
+      row("first_paid", 1, 1),
+      // Beyond the end of the window.
+      row("signup", 2, -3),
+    ]);
+    expect(counts(result)).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe("channels", () => {
+  it("takes the channel from the person's sign-up row, however old, not from later rows", () => {
+    const result = summarize([row("signup", 1, 30, "youtube"), row("first_trade", 1, 1, "x"), row("signup", 2, 2, "x")]);
+    expect(result.byChannel.find((c) => c.channel === "youtube")).toMatchObject({ signups: 0, activated: 1 });
+    expect(result.byChannel.find((c) => c.channel === "x")).toMatchObject({ signups: 1, activated: 0 });
+  });
+
+  it("shows people with no source, or no sign-up row, in their own row, so the rows add up to the totals", () => {
+    const result = summarize([row("signup", 1, 2, "x"), row("signup", 2, 2, null), row("signup", 3, 2, "direct"), row("first_trade", 4, 1, "x")]);
+    const unknown = result.byChannel.at(-1)!;
+    expect(unknown).toMatchObject({ channel: UNKNOWN_SOURCE, signups: 2, activated: 1 });
+    expect(result.unknownSource).toEqual({ signups: 2, onboardingCompleted: 0, activated: 1, firstPaidConversions: 0 });
+    expect(result.byChannel.reduce((n, c) => n + c.signups, 0)).toBe(result.signups);
+    expect(result.byChannel.find((c) => c.channel === "x")).toMatchObject({ signups: 1, activated: 0 });
+  });
+
+  it("merges publications and sources by lower case and short code", () => {
+    const result = summarize([row("signup", 1, 2, "yt"), row("signup", 2, 2, "YouTube")], { publications: [{ channel: "youtube", ownerReportedPublishedAt: "t" }] });
+    expect(result.byChannel).toEqual([{ channel: "youtube", publishedContentCount: 1, signups: 2, onboardingCompleted: 0, activated: 0, firstPaidConversions: 0 }]);
+    expect(["yt", "tt", "li", "ig", "dc", "em", "rd"].map(normalizeChannel)).toEqual(["youtube", "tiktok", "linkedin", "instagram", "discord", "email", "reddit"]);
+    expect([null, "", "  ", "direct", "Unknown"].map(normalizeChannel)).toEqual([null, null, null, null, null]);
+    expect(normalizeChannel("constructor")).toBe("constructor");
+  });
+
+  it("ranks Home's top source from the same people, never the unknown row", () => {
+    const result = summarize([row("signup", 1, 2), row("signup", 2, 2), row("signup", 3, 2, "google"), row("signup", 3, 1, "google"), row("signup", 4, 30, "x")]);
+    expect(homeAttribution(result)).toMatchObject({ signupsLast7Days: 3, topSource: "google", funnelConnectionStatus: "connected" });
+  });
+});
+
+describe("first-trade cohort", () => {
+  it("judges only registrations at least 7 days old, with a first trade within 7 days", () => {
+    const result = summarize([
+      row("signup", 1, 30), row("first_trade", 1, 28),
+      row("signup", 2, 30), row("first_trade", 2, 10),
+      row("signup", 3, 8),
+      row("signup", 4, 2), row("first_trade", 4, 1),
+      // No sign-up row (an account older than the cutover): not part of the cohort.
+      row("first_trade", 5, 1),
+    ]);
+    expect(result.firstTradeCohort).toEqual({ days: 7, maturedRegistrations: 3, withFirstTrade: 1, rate: 0.3333 });
+  });
+
+  it("is not enough data, not 0%, when nothing has matured", () => {
+    expect(summarize([row("signup", 1, 2)]).firstTradeCohort).toEqual({ days: 7, maturedRegistrations: 0, withFirstTrade: 0, rate: null });
   });
 });

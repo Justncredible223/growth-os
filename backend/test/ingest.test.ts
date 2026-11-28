@@ -156,7 +156,7 @@ describe("api/ingest?source=fillbook_signup -- webhook from FillbookHQ's signup 
     expect(recordConversionEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: "signup" }));
   });
 
-  it("rejects an unrecognized event_type by falling back to 'signup' rather than passing through an arbitrary string", async () => {
+  it("refuses an unrecognized event_type with 400 and records nothing, never falling back to 'signup'", async () => {
     const res = mockRes();
     await handler(
       {
@@ -167,7 +167,8 @@ describe("api/ingest?source=fillbook_signup -- webhook from FillbookHQ's signup 
       } as any,
       res,
     );
-    expect(recordConversionEvent).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventType: "signup" }));
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(recordConversionEvent).not.toHaveBeenCalled();
   });
 
   it("passes through event_type, external_event_id, subject_hash, and event-touch UTM", async () => {
@@ -180,7 +181,7 @@ describe("api/ingest?source=fillbook_signup -- webhook from FillbookHQ's signup 
         body: {
           event_type: "first_paid",
           external_event_id: "evt_abc123",
-          subject_hash: "a1b2c3",
+          subject_hash: "a1b2c3".padEnd(64, "0"),
           event_touch_utm_source: "newsletter",
           event_touch_utm_campaign: "spring_promo",
         },
@@ -192,7 +193,7 @@ describe("api/ingest?source=fillbook_signup -- webhook from FillbookHQ's signup 
       expect.objectContaining({
         eventType: "first_paid",
         externalEventId: "evt_abc123",
-        subjectHash: "a1b2c3",
+        subjectHash: "a1b2c3".padEnd(64, "0"),
         eventTouchUtmSource: "newsletter",
         eventTouchUtmCampaign: "spring_promo",
       }),
