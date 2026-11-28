@@ -663,7 +663,7 @@ File name: `explain-19-trailing-floor.mp3`
 ```
 The floor is breached. $60 below. [pause]
 
-Below it, most firms close the account. [pause]
+What happens next varies by firm. [pause]
 
 Yet Account Health reads 45 of 100. [pause]
 

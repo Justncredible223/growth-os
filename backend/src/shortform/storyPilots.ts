@@ -11,7 +11,7 @@ import { OFFICIAL_HANDLE, type Claim, type PayoffSpec, type Rect, type SceneSpec
  *   2. contrast  the worst day, in one number
  *   3. plain     what a trailing floor is, in words a stranger knows
  *   4. so        the account sits $60 under its floor
- *   5. stakes    most firms close an account at that point
+ *   5. stakes    breaking a rule has consequences, which vary by firm, account type and stage
  *   6. loop      the hook again, and one thing to do
  */
 const REC = "rec.hs-trailing-account.v1";
@@ -19,6 +19,8 @@ const VOICE = "edge-tts en-US-AndrewMultilingualNeural (pipeline default; the ow
 const VISUAL_STYLE = "payoff-zoom-card-v1";
 const CALENDAR_CLIP = { start: 2.0, end: 7.0 } as const;
 const FLOOR_CLIP = { start: 17.3, end: 24.0 } as const;
+/** The same held screen for longer: the stakes line is long, and the clip must cover its spoken length. */
+const STAKES_CLIP = { start: 17.3, end: 29.3 } as const;
 
 interface Zoom {
   crop: Rect;
@@ -97,11 +99,11 @@ export function pilot20StoryPlan(): ScenePlan {
     requiredAssets: [],
     scenes: [
       zoom(
-        { sceneId: "p20s-s1-hook", first: true, narration: "Best day ever: plus $3,100.", takeaway: "The account's best day.", headline: "+$3,100. Best day ever.", caption: "The best single day.", seconds: 2.6, disclosure: "Demo data" },
+        { sceneId: "p20s-s1-hook", first: true, narration: "Best day ever: plus $3,100.", takeaway: "The account's best day.", headline: "+$3,100. Best day ever.", caption: "The best single day.", seconds: 2.2, disclosure: "Demo data" },
         BEST_DAY, CALENDAR_CLIP,
       ),
       zoom(
-        { sceneId: "p20s-s2-contrast", narration: "Then the worst: minus $3,060.", takeaway: "Four days later, the worst day.", headline: "-$3,060. Then this.", caption: "The worst single day.", seconds: 2.4, disclosure: "Demo data" },
+        { sceneId: "p20s-s2-contrast", narration: "Then the worst: minus $3,060.", takeaway: "Four days later, the worst day.", headline: "-$3,060. Then this.", caption: "The worst single day.", seconds: 2.1, disclosure: "Demo data" },
         WORST_DAY, CALENDAR_CLIP,
       ),
       words(
@@ -113,8 +115,8 @@ export function pilot20StoryPlan(): ScenePlan {
         FLOOR_BUFFER, FLOOR_CLIP,
       ),
       zoom(
-        { sceneId: "p20s-s5-stakes", narration: "Below the floor, most firms close the account.", takeaway: "Why it matters.", headline: "Most firms close it there.", caption: "Check your own firm's rule.", seconds: 2.8, disclosure: "Demo data", spec: WORDS_SPEC },
-        BELOW_FLOOR, FLOOR_CLIP,
+        { sceneId: "p20s-s5-stakes", narration: "Breaking a prop firm's trading rules can have consequences that vary by firm, account type and evaluation stage.", takeaway: "Why it matters.", headline: "Consequences vary by firm.", caption: "Check your own firm's rule.", seconds: 5.5, disclosure: "Demo data", spec: WORDS_SPEC },
+        BELOW_FLOOR, STAKES_CLIP,
       ),
       words(
         { sceneId: "p20s-s6-close", narration: "Best day, then worst day. Know where your floor is before your next trade.", takeaway: "Know your floor before the next trade.", headline: "+$3,100. Then -$3,060.", caption: "Know your floor before your next trade.", seconds: 4.4, disclosure: "Demo data", cta: CTA },

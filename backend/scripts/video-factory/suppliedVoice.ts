@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { STALE_VOICE_PARTS } from "../../src/shortform/explainers.js";
 
 /**
  * A voiceover the owner recorded (ElevenLabs) in place of the built-in voice (owner decision, 2026-10-03). It is dropped into
@@ -36,6 +37,9 @@ export function findSuppliedVoice(planId: string, sceneCount: number, dir: strin
     }
     return null;
   };
+  // A recording of an old line is never played: the whole video takes the built-in voice, which reads the current text.
+  const stems = voiceParts ?? Array.from({ length: sceneCount }, (_, i) => `${planId}-${i + 1}`);
+  if (stems.some((stem) => STALE_VOICE_PARTS.includes(stem))) return null;
   // A plan that reuses another plan's recorded parts names each scene's file stem; it has parts or nothing (no single file).
   if (voiceParts) {
     if (voiceParts.length !== sceneCount) return null;

@@ -13,8 +13,9 @@ import {
   afterTheTradeOrder,
   hookChart,
   isStrategyHookCut,
+  keptBeatsOf,
 } from "../src/shortform/afterTheTrade";
-import { EXPLAINERS_OFFERED, EXPLAINER_PILOTS } from "../src/shortform/explainers";
+import { EXPLAINERS_OFFERED, EXPLAINER_PILOTS, STALE_VOICE_PARTS } from "../src/shortform/explainers";
 import { MOTION_SCENE_PLANS, OFFERED_DAILY_CONCEPT_IDS, isNarratedMockPlan, isOfferedPlan } from "../src/shortform/motionPlans";
 import { loadManifest, validateScenePlan } from "../src/shortform/scenePlan";
 import { renderBar } from "../src/shortform/storyScore";
@@ -64,7 +65,7 @@ describe("After the trade (team decision 2026-11-14)", () => {
     for (const p of AFTER_THE_TRADE_PILOTS) {
       const src = sourceOf(p.planId);
       const from = isStrategyHookCut(p) ? 1 : 0;
-      KEPT_BEATS.forEach((n, i) => {
+      keptBeatsOf(src.planId).forEach((n, i) => {
         if (i < from) return;
         const kept = p.scenes[i]!;
         const orig = src.scenes[n - 1]!;
@@ -92,9 +93,17 @@ describe("After the trade (team decision 2026-11-14)", () => {
 
   it("reuse the explainers' recorded parts: every rule cut has a file for every beat, and no new recording is needed", () => {
     for (const p of RULE_CUTS) {
-      expect(p.voiceParts, p.planId).toEqual(KEPT_BEATS.map((n) => `${sourceOf(p.planId).planId}-${n}`));
+      const source = sourceOf(p.planId).planId;
+      expect(p.voiceParts, p.planId).toEqual(keptBeatsOf(source).map((n) => `${source}-${n}`));
       expect(findSuppliedVoice(p.planId, p.scenes.length, undefined, p.voiceParts)?.kind, p.planId).toBe("parts");
     }
+  });
+
+  it("never play a recording of an old line, and no cut needs one", () => {
+    expect(keptBeatsOf("explain-19-trailing-floor")).toEqual([1, 3, 6, 7, 8, 9]);
+    for (const p of AFTER_THE_TRADE_PILOTS) expect(p.voiceParts!.filter((s) => STALE_VOICE_PARTS.includes(s)), p.planId).toEqual([]);
+    const full = explainer("explain-19-trailing-floor");
+    expect(findSuppliedVoice(full.planId, full.scenes.length)).toBeNull();
   });
 
   it("mark a hook recorded exactly when its new opening line is on disk, and otherwise never offer it", () => {

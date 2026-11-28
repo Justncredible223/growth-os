@@ -36,6 +36,15 @@ export const CLOSE_LINE = "Review your trades and prop-firm rules with Fillbook.
 /** The explainer beats each cut keeps, by 1-based position: hook, first figure, turn, what to check, product screen, close. */
 export const KEPT_BEATS = [1, 2, 3, 7, 8, 9] as const;
 
+/**
+ * Explainers whose cut keeps other beats. explain-19: beat 2's recording is stale (STALE_VOICE_PARTS), so until it is recorded again
+ * the cut uses "The trap" (beat 6) after the turn. Every part it plays is already recorded and says the current line.
+ */
+const KEPT_BEATS_OVERRIDES: Readonly<Record<string, readonly number[]>> = { "explain-19-trailing-floor": [1, 3, 6, 7, 8, 9] };
+
+/** The beats the cut of this explainer keeps. */
+export const keptBeatsOf = (explainerId: string): readonly number[] => KEPT_BEATS_OVERRIDES[explainerId] ?? KEPT_BEATS;
+
 /** Words a strategy hook may never use: each would turn a question about the account into a trade instruction. */
 export const HOOK_FORBIDDEN_WORDS = /\b(entry|entries|enter|buy|buying|sell|selling|long|short|target|targets|take profit|signal|setup to take|go long|go short)\b/i;
 
@@ -183,7 +192,8 @@ function hookScene(hook: StrategyHook, template: SceneSpec, variationId: string,
 
 function cutOf(explainer: ScenePlan, planId: string, variationId: string, hook: StrategyHook | null): ScenePlan {
   const sid = (i: number) => `${variationId}-s${i}`;
-  const kept = KEPT_BEATS.map((n) => explainer.scenes[n - 1]!);
+  const beats = keptBeatsOf(explainer.planId);
+  const kept = beats.map((n) => explainer.scenes[n - 1]!);
   const scenes = kept.map((source, i) => {
     const scene = { ...source, durationSeconds: Math.max(source.durationSeconds, MIN_PLANNED_BEAT_SECONDS) };
     const re = retag(scene, variationId, sid(i + 1));
@@ -192,7 +202,7 @@ function cutOf(explainer: ScenePlan, planId: string, variationId: string, hook: 
     if (i === 0) return { ...re, transition: { type: "cut" as const, durationSeconds: 0 } };
     return i === kept.length - 1 ? withClose(re) : re;
   });
-  const voiceParts = KEPT_BEATS.map((n, i) => (i === 0 && hook ? `${planId}-1` : `${explainer.planId}-${n}`));
+  const voiceParts = beats.map((n, i) => (i === 0 && hook ? `${planId}-1` : `${explainer.planId}-${n}`));
   // A title of its own: the app treats a concept as made when its title exists, so a cut never shares its explainer's title.
   // At most TITLE_MAX characters (validateScenePlan): when the explainer's title makes it too long, the opening line stands in.
   const prefix = hook ? "Before and after the trade" : "After the trade";

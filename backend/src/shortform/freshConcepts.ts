@@ -18,7 +18,7 @@ import type { ScenePlan } from "./types.js";
  *   - "Your best day might fail your payout"  -> the recording only shows one day at 46% of profit against a 40% cap; it says nothing about a payout result.
  *   - "Your favorite setup is your costliest" -> the recording does not say the setup is a favourite, only 8 trades at 25% win, -$422.
  *   - "Your own rules cost nothing to break"   -> the recording shows the opposite (off-plan trades average -$39 against +$21 inside); the hook is that nobody fines you, the numbers do.
- *   - "The moment your account is over"        -> the recording says the floor is breached and "most firms close an account at this point"; it does not say the account is closed.
+ *   - "The moment your account is over"        -> the recording shows the floor is breached; it does not say the account is closed, and what a firm does next varies, so no line says it.
  *
  * TODO (not built, needs a recording that does not exist yet): a tenth concept about setting your own limits when you trade your own capital.
  */
@@ -92,11 +92,11 @@ const FRESH: Daily[] = [
     opening: [h("Buffer to the floor", "-$60", "bad")],
     windows: [w("Daily Brief", [r("Buffer", "to the floor", "-$60", "bad"), r("Loss limit", "left today", "$1,000", "good")]), w("Account health", [r("Score", "out of 100", "45/100", "bad"), r("Status", "most important", "CAUTION", "bad")])],
     focus: [f(h("Buffer to the floor", "-$60", "bad"), 0, 0), f(h("Account Health", "45/100", "bad"), 1, 0)],
-    details: { title: "Daily Brief · the message", rows: [["Equity", "Below floor", "bad"], ["Most firms", "Close it", "bad"], ["Account Health", "CAUTION", "bad"]] },
+    details: { title: "Daily Brief · the message", rows: [["Equity", "Below floor", "bad"], ["Firm response", "Varies", "bad"], ["Account Health", "CAUTION", "bad"]] },
     facts: ["dashboard.floor_breach", "dashboard.floor_buffer", "dashboard.below_floor"],
-    say: ["The floor is breached. $60 below.", "Below it, most firms close the account.", "Yet Account Health reads 45 of 100.", "Fillbook flags the breach on screen.", "Would you spot this in time?"],
+    say: ["The floor is breached. $60 below.", "What happens next varies by firm.", "Yet Account Health reads 45 of 100.", "Fillbook flags the breach on screen.", "Would you spot this in time?"],
     cap: ["Daily Brief: floor breached.", "$60 below the floor.", "Account Health: 45/100.", "The breach is flagged.", "Would you spot this in time?"],
-    take: ["The floor is breached.", "Most firms close the account there.", "Account Health reads 45 of 100.", "The breach shows on screen.", "Would you spot this in time?"],
+    take: ["The floor is breached.", "Consequences vary by firm.", "Account Health reads 45 of 100.", "The breach shows on screen.", "Would you spot this in time?"],
   },
   // 06
   {

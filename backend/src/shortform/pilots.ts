@@ -1283,7 +1283,7 @@ export const PILOT_20 = batch3Plan({
       },
     },
     {
-      narration: "Buffer to the floor: $-60. Equity is already below the trailing floor -- most firms close an account right there. Health: 45 of 100, caution.",
+      narration: "Buffer to the floor: $-60. Equity is already below the trailing floor -- what happens next varies by firm. Health: 45 of 100, caution.",
       headline: "$-60 buffer to the floor",
       caption: "Health 45 of 100. Caution.",
       takeaway: "A trailing floor is set by the peak, not by today's balance.",

@@ -22,6 +22,12 @@ import { OFFICIAL_HANDLE, type Claim, type SceneSpec, type ScenePlan } from "./t
 export const EXPLAINER_SERIES = "Explained";
 /** The ElevenLabs voice the explainers are recorded in (owner: a female voice, "the best one"; chosen 2026-10-17 as the most-used American female narration voice in the library). */
 export const EXPLAINER_VOICE = "Jessica Anne Bogart - A VO Professional; now cloned!";
+/**
+ * Recorded voice parts that no longer say what their beat says. They are never played (suppliedVoice.ts) and no offered cut may use
+ * one (afterTheTrade.ts). Remove a name only when a new recording of the current line has replaced the file.
+ * 2026-11-28: explain-19 beat 2 still says the unsupported "most firms close the account" claim.
+ */
+export const STALE_VOICE_PARTS: readonly string[] = ["explain-19-trailing-floor-2"];
 /** A teaching card holds about this long before the real narration length replaces it. */
 export const TEACH_SECONDS = 4.5;
 
