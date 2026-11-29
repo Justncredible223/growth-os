@@ -36,7 +36,7 @@ const RETIRED_CLAIMS: RegExp[] = [
   /(?:only|always) (?:moves?|goes) up\b/i,
   /floor follows your (?:peak|best balance)/i,
   /floor is set by (?:the|a|an) (?:account's )?(?:own )?peak/i,
-  /(?:many|some)(?: [w-]+)? firms cap/i,
+  /(?:many|some)(?: [\w-]+)? firms cap/i,
   /consistency (?:rule|cap) (?:caps|limits) (?:how much|one day)/i,
   /rule caps how much of the total profit/i,
   /every firm writes/i,
