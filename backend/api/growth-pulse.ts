@@ -324,8 +324,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Keeps a few chart cards waiting in Approvals (owner request 2026-10-01). It only queues drafts; approving, and so
     // rendering, stays the owner's action. Bounded: Tuesdays and Fridays only (two a week), one request a day, at most 1 waiting at once, each concept requested once, a blocked script not requested again, at most three automatic attempts a day.
     results.push(
-      await runStep("chart_card_requests", () =>
-        runDailyChartCardRequests({
+      await runStep("chart_card_requests", async () => {
+        const retired = retiredStepSkip("chart_card_requests");
+        if (retired) return retired;
+        return runDailyChartCardRequests({
           isPaused: async () => {
             const { data } = await client.from("system_settings").select("paused").eq("id", true).maybeSingle();
             return Boolean((data as { paused?: boolean } | null)?.paused);
@@ -344,8 +346,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             await linkRefillAttempt(client, attemptId, { opportunityId: queued.opportunityId, campaignRunRequestId: queued.campaignRunRequestId }).catch(() => {});
             return queued;
           },
-        }),
-      ),
+        });
+      }),
     );
   }
 

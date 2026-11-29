@@ -2,16 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { RETIRED_STEPS, isStepRetired, retiredStepSkip } from "../src/retiredSteps";
 
 describe("retired step list", () => {
-  it("lists exactly the four owner-retired steps, each dated and with a reason", () => {
-    expect(Object.keys(RETIRED_STEPS).sort()).toEqual(["auto_draft", "engagement_autofill", "generate_opportunities", "partnerships_discovery", "strategy_evolution", "x_mentions"]);
+  it("lists exactly the owner-retired steps, each dated and with a reason", () => {
+    expect(Object.keys(RETIRED_STEPS).sort()).toEqual(["auto_draft", "chart_card_requests", "engagement_autofill", "generate_opportunities", "partnerships_discovery", "strategy_evolution", "x_mentions"]);
     for (const entry of Object.values(RETIRED_STEPS)) {
-      expect(["2026-10-10", "2026-11-08"]).toContain(entry.retiredOn);
+      expect(["2026-10-10", "2026-11-08", "2026-11-28"]).toContain(entry.retiredOn);
       expect(entry.reason.length).toBeGreaterThan(0);
     }
   });
 
   it("kept steps are never on the list", () => {
-    for (const kept of ["search_console", "x_feed_post", "x_inbound", "x_prospecting", "x_own_posts", "youtube_stats", "youtube_comments", "chart_card_requests", "notifications"]) {
+    for (const kept of ["search_console", "x_feed_post", "x_inbound", "x_prospecting", "x_own_posts", "youtube_stats", "youtube_comments", "video_render_reconciliation", "video_render_dispatch_sweep", "campaign_run_sweep", "notifications"]) {
       expect(isStepRetired(kept)).toBe(false);
       expect(retiredStepSkip(kept)).toBeNull();
     }
@@ -185,6 +185,18 @@ describe("api/growth-pulse retirement", { timeout: 60_000 }, () => {
     expect(own).toBeTruthy();
     expect(own.detail).not.toMatch(/retired/);
     expect(calls.userId).toBe(1);
+  });
+
+  it("chart_card_requests is paused: it reports the skip and the other video steps still run", async () => {
+    const handler = await loadHandler();
+    const out = await run(handler, { videoReconciliation: "1" });
+    const byStep = Object.fromEntries(out.body.results.map((r: any) => [r.step, r]));
+    expect(byStep.chart_card_requests.ok).toBe(true);
+    expect(byStep.chart_card_requests.detail).toMatch(/^skipped -- retired 2026-11-28/);
+    for (const step of ["video_render_reconciliation", "video_render_dispatch_sweep", "campaign_run_sweep"]) {
+      expect(byStep[step], step).toBeTruthy();
+      expect(byStep[step].detail).not.toMatch(/retired/);
+    }
   });
 
   it("step list and ordering for the X group is unchanged apart from x_mentions being a skip", async () => {
