@@ -25,6 +25,8 @@ export interface PlanVideo {
   title: string;
   readyAt: string;
   posts: PlanPost[];
+  /** Made before an accuracy correction (retiredVideoClaims.ts): never offered as something to post. */
+  retired?: boolean;
 }
 
 /** "waiting" (P0 2026-11-15): everything allowed is posted, but a platform is still blocked (YouTube's 48-hour rule). Never "done". */
@@ -108,6 +110,8 @@ export const CARRY_OVER_DAYS = 7;
  * ChatGPT) a video first posted on an earlier day that still has a platform it may be posted to now, oldest first post first; then
  * ready videos not posted anywhere yet, oldest first. Partly posted videos from earlier days that don't get the slot are listed in
  * carryOver so their remaining platforms stay one tap away, until every platform is posted or CARRY_OVER_DAYS have passed.
+ * A retired video is left out of the queue, the backlog and carryOver. One first posted today and not posted everywhere leaves
+ * today's slot empty rather than putting a second video in it.
  */
 export function buildPostingPlan(videos: PlanVideo[], now: Date = new Date(), lastYoutubePostAt: string | null = null): PostingPlan {
   const date = phoenixDate(now);
@@ -120,11 +124,14 @@ export function buildPostingPlan(videos: PlanVideo[], now: Date = new Date(), la
 
   const startedToday = videos.filter((v) => firstPostDate(v) === date).sort((a, b) => firstPostAt(a).localeCompare(firstPostAt(b)));
   const unfinishedEarlier = videos
-    .filter((v) => v.posts.length > 0 && firstPostDate(v)! < date && !postedEverywhere(v) && firstPostAt(v) >= carryCutoff)
+    .filter((v) => !v.retired && v.posts.length > 0 && firstPostDate(v)! < date && !postedEverywhere(v) && firstPostAt(v) >= carryCutoff)
     .sort((a, b) => firstPostAt(a).localeCompare(firstPostAt(b)));
   const actionableEarlier = unfinishedEarlier.filter((v) => remainingPlatforms(v, youtubeBlocked).length > 0);
-  const waiting = videos.filter((v) => v.posts.length === 0).sort((a, b) => a.readyAt.localeCompare(b.readyAt));
-  const queue = [...startedToday, ...actionableEarlier, ...waiting];
+  const waiting = videos.filter((v) => !v.retired && v.posts.length === 0).sort((a, b) => a.readyAt.localeCompare(b.readyAt));
+  // A retired video that went out today still used today: it is shown only when there is nothing left to post for it.
+  const shownToday = startedToday.filter((v) => !v.retired || postedEverywhere(v));
+  const todayUsedByRetired = startedToday.length > 0 && shownToday.length === 0;
+  const queue = todayUsedByRetired ? [] : [...shownToday, ...actionableEarlier, ...waiting];
 
   const slots: PlanSlot[] = POSTING_SLOT_TIMES.map((time, i) => {
     const startsAt = phoenixInstant(date, time);

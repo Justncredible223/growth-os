@@ -650,6 +650,8 @@ data class VideoRenderStatus(
     /** The daily concept behind this video and its day (1-30), when it came from one. */
     val conceptTitle: String? = null,
     val conceptDay: Int? = null,
+    /** The server's notice for a ready video made before an accuracy correction. Shown beside Download. */
+    val retiredNotice: String? = null,
 )
 
 /** See [VideoRenderStatus.videoMetadata]'s own doc comment. */

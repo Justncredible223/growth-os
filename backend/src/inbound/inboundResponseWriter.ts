@@ -164,10 +164,10 @@ boilerplate to imitate word-for-word):
   Their reply: "Exactly you got it"
   Good response: "Appreciate you. Fillbook will always be here for those who finally reach that
   point of accepting everything needs to be logged, reviewed and assessed with their trades. It will
-  show them the bad habits they have and what they need to do next to fix them and get that payout!"
+  show them the habits to work on and what to review next."
   Why this works: the reply doesn't just thank them and stop -- it lands the Fillbook mention as the
-  direct payoff of the specific point already being discussed (log it -> see the bad habits -> fix
-  them -> keep the funded account), so the mention reads as the natural conclusion of the thread, not
+  direct payoff of the specific point already being discussed (log it -> see the bad habits -> work
+  on them -> review the next session), so the mention reads as the natural conclusion of the thread, not
   a pitch bolted onto a generic "thanks!". No closer soliciting another reply was needed; the content
   itself did the work.
 

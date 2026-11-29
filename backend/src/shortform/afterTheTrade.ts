@@ -1,4 +1,5 @@
 import { EXPLAINER_PILOTS, EXPLAINERS_OFFERED } from "./explainers.js";
+import { heldReason } from "./heldPlans.js";
 import { STRATEGIES } from "./strategyVideos.js";
 import type { Overlay, ScenarioId, StrategyChartSpec } from "./strategyCharts.js";
 import { OFFICIAL_HANDLE, type SceneSpec, type ScenePlan } from "./types.js";
@@ -36,6 +37,20 @@ export const CLOSE_LINE = "Review your trades and prop-firm rules with Fillbook.
 /** The explainer beats each cut keeps, by 1-based position: hook, first figure, turn, what to check, product screen, close. */
 export const KEPT_BEATS = [1, 2, 3, 7, 8, 9] as const;
 
+/**
+ * Explainers whose cut keeps other beats because a usual one has a stale recording (STALE_VOICE_PARTS). Every part these play is
+ * already recorded and says the current line. explain-19: beat 2 is stale, so "The trap" (beat 6) follows the turn. explain-01:
+ * beat 7 ("What to check") is stale, so "The rule" (beat 4) takes its place. explain-06 has no accurate recorded teaching line
+ * left, so its cuts are held (heldPlans.ts) rather than substituted.
+ */
+const KEPT_BEATS_OVERRIDES: Readonly<Record<string, readonly number[]>> = {
+  "explain-01-copy-trading-risk": [1, 2, 3, 4, 8, 9],
+  "explain-19-trailing-floor": [1, 3, 6, 7, 8, 9],
+};
+
+/** The beats the cut of this explainer keeps. */
+export const keptBeatsOf = (explainerId: string): readonly number[] => KEPT_BEATS_OVERRIDES[explainerId] ?? KEPT_BEATS;
+
 /** Words a strategy hook may never use: each would turn a question about the account into a trade instruction. */
 export const HOOK_FORBIDDEN_WORDS = /\b(entry|entries|enter|buy|buying|sell|selling|long|short|target|targets|take profit|signal|setup to take|go long|go short)\b/i;
 
@@ -58,15 +73,16 @@ export interface StrategyHook {
  * Seven hooks, each a question a trader asks about the account before or after a common situation. All seven recorded
  * 2026-11-15 on the owner's yes: ElevenLabs, Jessica Anne Bogart, Eleven v4, stability 50%, similarity 89%, MP3 44.1 kHz
  * 192 kbps, one line per file, VWAP typed "vee-wap". Pace 2.5-3.3 words/s against 2.82 for the explainers' teaching lines.
+ * 2026-11-28: the first hook's line was corrected, so its recording is stale (not recorded) and both explain-06 cuts are held.
  */
 export const STRATEGY_HOOKS: readonly StrategyHook[] = [
   {
     explainer: "explain-06-drawdown-vs-loss-limit",
     chartFrom: "orb-range-trigger",
-    headline: "2 limits, not 1. Which to watch?",
-    caption: "A prop account can have two limits at once. Check which one is closer today.",
-    say: "Your account has two limits, not one, so which one is closer to being hit today?",
-    recorded: true,
+    headline: "Only 1 limit to watch? It varies.",
+    caption: "Trading limits vary by firm and account type.",
+    say: "Trading limits vary by firm and account type, so which one is closest on your account today?",
+    recorded: false,
   },
   {
     explainer: "explain-03-moving-stops",
@@ -87,8 +103,8 @@ export const STRATEGY_HOOKS: readonly StrategyHook[] = [
   {
     explainer: "explain-02-consistency-rule",
     chartFrom: "demand-zone",
-    headline: "1 big profit day. Payout at risk?",
-    caption: "Some firms cap how much profit one day can hold. Check yours.",
+    headline: "1 day. At risk? Rules vary.",
+    caption: "Limits vary by account.",
     say: "One big profit day can look great, but does it affect your payout eligibility under your firm's rule?",
     recorded: true,
   },
@@ -120,6 +136,14 @@ export const STRATEGY_HOOKS: readonly StrategyHook[] = [
 
 const EXPLAINERS_BY_ID = new Map(EXPLAINER_PILOTS.map((p) => [p.planId, p] as const));
 const STRATEGY_BY_SLUG = new Map(STRATEGIES.map((s) => [s.slug, s] as const));
+
+/**
+ * A cut that drops the beats its explainer's title promises gets a title of its own. explain-19's cuts play the breach, "The
+ * trap" and "Know your floor every morning", not the beats on how a trailing floor moves.
+ */
+const TITLE_OVERRIDES: Readonly<Record<string, string>> = {
+  "explain-19-trailing-floor": "Trailing drawdown and your distance to the floor",
+};
 
 function slugOf(explainerId: string): string {
   return explainerId.replace(/^explain-\d+-/, "");
@@ -183,7 +207,8 @@ function hookScene(hook: StrategyHook, template: SceneSpec, variationId: string,
 
 function cutOf(explainer: ScenePlan, planId: string, variationId: string, hook: StrategyHook | null): ScenePlan {
   const sid = (i: number) => `${variationId}-s${i}`;
-  const kept = KEPT_BEATS.map((n) => explainer.scenes[n - 1]!);
+  const beats = keptBeatsOf(explainer.planId);
+  const kept = beats.map((n) => explainer.scenes[n - 1]!);
   const scenes = kept.map((source, i) => {
     const scene = { ...source, durationSeconds: Math.max(source.durationSeconds, MIN_PLANNED_BEAT_SECONDS) };
     const re = retag(scene, variationId, sid(i + 1));
@@ -192,11 +217,12 @@ function cutOf(explainer: ScenePlan, planId: string, variationId: string, hook: 
     if (i === 0) return { ...re, transition: { type: "cut" as const, durationSeconds: 0 } };
     return i === kept.length - 1 ? withClose(re) : re;
   });
-  const voiceParts = KEPT_BEATS.map((n, i) => (i === 0 && hook ? `${planId}-1` : `${explainer.planId}-${n}`));
+  const voiceParts = beats.map((n, i) => (i === 0 && hook ? `${planId}-1` : `${explainer.planId}-${n}`));
   // A title of its own: the app treats a concept as made when its title exists, so a cut never shares its explainer's title.
   // At most TITLE_MAX characters (validateScenePlan): when the explainer's title makes it too long, the opening line stands in.
   const prefix = hook ? "Before and after the trade" : "After the trade";
-  const lowered = explainer.title.charAt(0).toLowerCase() + explainer.title.slice(1);
+  const base = TITLE_OVERRIDES[explainer.planId] ?? explainer.title;
+  const lowered = base.charAt(0).toLowerCase() + base.slice(1);
   const long = `${prefix}: ${lowered}`;
   const title = long.length <= TITLE_MAX ? long : `${prefix}: ${(hook ? hook.headline : explainer.hook).replace(/[.!?]+$/, "")}`;
   return {
@@ -241,10 +267,12 @@ const ruleCutFor = (explainerId: string): string => RULE_CUTS[EXPLAINERS_OFFERED
 /**
  * The offered order. Each explainer appears once: as its hook cut when that hook is recorded, otherwise as its rule cut.
  * Rule cuts keep the explainers' day order; recorded hook cuts take every third place (two rule cuts, then one hook cut)
- * while any are left, and remaining cuts follow in order. With no hook recorded this is simply the 20 rule cuts.
+ * while any are left, and remaining cuts follow in order. A held cut (heldPlans.ts) is dropped from its place after the order
+ * is built, so the other videos keep their neighbours, and its explainer does not appear.
  */
 export function afterTheTradeOrder(hooks: readonly StrategyHook[] = STRATEGY_HOOKS): string[] {
-  const recorded = hooks.map((h, i) => ({ h, i })).filter(({ h }) => h.recorded);
+  // A held hook keeps its place while the order is built (and so does not fall back to its explainer's rule cut), then is dropped.
+  const recorded = hooks.map((h, i) => ({ h, i })).filter(({ h, i }) => h.recorded || heldReason(HOOK_CUTS[i]!) !== null);
   const hooked = new Set(recorded.map(({ h }) => h.explainer));
   const rules = EXPLAINERS_OFFERED.filter((id) => !hooked.has(id)).map(ruleCutFor);
   const hookIds = recorded.map(({ i }) => HOOK_CUTS[i]!.planId);
@@ -256,7 +284,7 @@ export function afterTheTradeOrder(hooks: readonly StrategyHook[] = STRATEGY_HOO
     else if (r < rules.length) out.push(rules[r++]!);
     else out.push(hookIds[k++]!);
   }
-  return out;
+  return out.filter((id) => heldReason(AFTER_THE_TRADE_PILOTS.find((p) => p.planId === id)!) === null);
 }
 
 export const AFTER_THE_TRADE_ORDER: readonly string[] = afterTheTradeOrder();

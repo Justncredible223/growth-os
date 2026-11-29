@@ -44,7 +44,7 @@ export const FILLBOOK_SHOWCASE_VIEWS: readonly FillbookShowcaseView[] = [
   {
     id: "consistency_cap",
     audience: "prop",
-    problems: "a consistency rule blocking or delaying a payout; one big day making up too much of the profit",
+    problems: "questions about a consistency rule and payout eligibility, which depends on the firm's account rules; one big day making up a large share of the profit",
     shows: "account health flagging, as its most important action, when one day's share of total profit is over the firm's consistency cap (for example 46% against a 40% cap)",
   },
   {
@@ -226,8 +226,8 @@ Their post: "Up on the month but some of my trades just keep bleeding and I can'
 Reply: "Usually it's one setup eating what the others make. Fillbook splits every trade by setup with its own win
 rate and net P&L, so the one that's bleeding sits at the top of the list."
 Their post: "Passed my eval, requested a payout, got denied for the consistency rule. Nobody warned me."
-Reply: "That rule usually measures your best day's share of total profit, so one big day late in the eval does it.
-Fillbook's account health shows that share next to your firm's cap, from your synced trades."
+Reply: "Some consistency rules measure your best day's share of total profit, so check how your firm's version works.
+Fillbook's account health shows that share next to the cap you set, from your synced trades."
 Their post: "Been adding to my live account every time I take a bad week. No idea if I'm actually up."
 Reply: "Deposits make a bad week look smaller than it was. Fillbook's capital curve keeps deposits and withdrawals out
 of the return, so the line only moves on your trading and the drop from your peak stays visible."

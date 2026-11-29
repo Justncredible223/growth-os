@@ -34,7 +34,7 @@ export const SEARCH_TOPICS: readonly SearchTopic[] = [
     phrase: "Prop firm consistency rule explained",
     short: "Consistency rule",
     tags: ["PropFirm", "ConsistencyRule", "FundedTrader"],
-    explainer: "Many prop firms cap how much of your total profit a single day can make. One big day can hold up a payout even on a profitable account.",
+    explainer: "Some prop firm accounts have consistency rules that limit how much of your total profit can come from a single trading day.",
   },
   {
     id: "retake",
@@ -58,7 +58,7 @@ export const SEARCH_TOPICS: readonly SearchTopic[] = [
     phrase: "Trading multiple prop firm accounts",
     short: "Multiple prop accounts",
     tags: ["PropFirm", "FundedTrader", "RiskManagement"],
-    explainer: "Each prop account has its own buffer, loss limit and target, and the same trade on two accounts carries the same risk twice.",
+    explainer: "Trading limits vary by firm and account type. The same trade on two accounts carries the same risk twice.",
   },
   {
     id: "size",
@@ -79,7 +79,7 @@ export const SEARCH_TOPICS: readonly SearchTopic[] = [
   {
     id: "evaluation",
     match: /would your trades pass|evaluation rules|breach|prop firm before you pay/,
-    phrase: "How to pass a prop firm evaluation",
+    phrase: "Checking trades against evaluation rules",
     short: "Prop firm evaluation",
     tags: ["PropFirm", "PropFirmChallenge", "FundedTrader"],
     explainer: "Replaying trades against a firm's evaluation rules shows whether they would have passed, which is different from not breaching.",
@@ -98,7 +98,7 @@ export const SEARCH_TOPICS: readonly SearchTopic[] = [
     phrase: "Daily loss limit vs drawdown buffer",
     short: "Daily loss limit",
     tags: ["PropFirm", "DailyLossLimit", "RiskManagement"],
-    explainer: "A prop account has two numbers before the first trade: the room above the drawdown floor and today's loss limit. The smaller one is the one that applies today.",
+    explainer: "Trading limits vary by firm and account type. Check the room above the drawdown floor and any daily loss limit that applies to the account.",
   },
   {
     id: "payout",
@@ -106,7 +106,7 @@ export const SEARCH_TOPICS: readonly SearchTopic[] = [
     phrase: "Prop firm payout and profit target rules",
     short: "Prop firm payout rules",
     tags: ["PropFirm", "FundedTrader", "PropFirmPayout"],
-    explainer: "A payout depends on several requirements at once, such as the profit target and minimum trading days, each tracked on its own.",
+    explainer: "Payout eligibility depends on the firm's account rules.",
   },
   {
     id: "trailing-drawdown",
@@ -114,7 +114,7 @@ export const SEARCH_TOPICS: readonly SearchTopic[] = [
     phrase: "Trailing drawdown explained",
     short: "Trailing drawdown",
     tags: ["PropFirm", "TrailingDrawdown", "RiskManagement"],
-    explainer: "A trailing drawdown floor follows your best balance, so being up on the account is not the same as having room left.",
+    explainer: "Trailing drawdown behavior depends on the firm's calculation rules. Being up on an account is not the same as having room left.",
   },
   {
     id: "stop",

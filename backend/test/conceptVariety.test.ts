@@ -69,7 +69,7 @@ describe("distinctConcepts", () => {
   it("keeps a candidate it has no plan for, and leaves the input alone", () => {
     const input = [{ id: "unknown-concept" }];
     expect(distinctConcepts(input, [], planOf)).toEqual(input);
-    expect(offeredChartConcepts().length).toBeGreaterThanOrEqual(20); // the 20 After the trade cuts (2026-11-14)
+    expect(offeredChartConcepts().length).toBeGreaterThanOrEqual(19); // the 19 usable After the trade cuts (2026-11-28)
   });
 });
 
@@ -81,7 +81,7 @@ describe("the After the trade cuts (2026-11-14)", () => {
     expect(offered.every((c) => /^after-/.test(c.id))).toBe(true);
     expect(distinctConcepts(offered, [], planOf)).toHaveLength(offered.length);
     expect(distinctConcepts(offered, posted, planOf)).toHaveLength(offered.length);
-    expect(offered.length).toBeGreaterThanOrEqual(20);
+    expect(offered.length).toBeGreaterThanOrEqual(19);
   });
 });
 
@@ -106,7 +106,7 @@ describe("the daily refill never queues two near-copies", () => {
     };
     let report = "";
     for (let day = 0; day < 80 && !report.startsWith("no unused"); day++) report = await runDailyChartCardRequests(deps);
-    expect(requested.length).toBeGreaterThanOrEqual(20);
+    expect(requested.length).toBeGreaterThanOrEqual(19);
     expect(new Set(requested).size).toBe(requested.length);
     expect(requested.filter(isOutcomes)).toHaveLength(0);
     for (let i = 0; i < requested.length; i++) for (let j = i + 1; j < requested.length; j++) expect(nearCopies(planOf(requested[i]!)!, planOf(requested[j]!)!)).toBe(false);

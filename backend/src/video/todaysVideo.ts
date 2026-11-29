@@ -4,6 +4,7 @@ import { listMotionConcepts } from "../../scripts/video-factory/motionCatalog.js
 import { dailyPosition } from "../shortform/motionPlans.js";
 import { startOfDay } from "./dailyLimit.js";
 import { phoenixLabel, type PostingPlan } from "../posting/postingPlan.js";
+import { loadRetiredAssetIds } from "./retiredVideoClaims.js";
 
 type Client = ReturnType<typeof getServiceClient>;
 
@@ -43,6 +44,8 @@ export interface TodaysVideoInput {
   /** The latest render of that campaign's video asset, if any. */
   render: { status: string; error: string | null } | null;
   platformsPosted: string[];
+  /** The rendered video was made before an accuracy correction (retiredVideoClaims.ts), so it must not be posted. */
+  retired?: boolean;
   /** The newest draft request that failed or was expired as stuck since the start of today (Home P1 2026-11-15), if any. */
   failedDraft?: { title: string; error: string | null; at: string } | null;
   /** The start of today (Arizona, the one-a-day zone) as an ISO instant. */
@@ -101,6 +104,10 @@ export function describeTodaysVideo(input: TodaysVideoInput): TodaysVideo {
     return base("failed", latest.thesis, "Render failed", `${render.error ? render.error.slice(0, 140) : "The render did not finish."} Open Video Status.`);
   }
   if (render.status === "ready") {
+    // "none" so the posting plan's pick can take the card (applyPostingPlan); otherwise the owner reads why this one is not offered.
+    if (input.retired && input.platformsPosted.length < POSTING_PLATFORM_COUNT) {
+      return base("none", latest.thesis, "Do not post this video", "It was made before an accuracy correction. Do not post it anywhere else.", input.platformsPosted);
+    }
     // P1 2026-11-15: "Posted" only once every platform has a link; one platform posted is still a video to finish.
     if (input.platformsPosted.length > 0 && input.platformsPosted.length < POSTING_PLATFORM_COUNT) {
       const names = input.platformsPosted.map((p) => PLATFORM_NAMES[p] ?? p).join(", ");
@@ -159,6 +166,7 @@ export async function loadTodaysVideo(client: Client, now: Date = new Date()): P
 
   let render: TodaysVideoInput["render"] = null;
   let platformsPosted: string[] = [];
+  let retired = false;
   if (campaign && campaign.status === "approved") {
     const { data: assets, error: assetError } = await client.from("campaign_assets").select("id").eq("campaign_id", campaign.id).eq("asset_type", "video_script").limit(1);
     if (assetError) throw new Error(`today's video lookup failed (assets): ${assetError.message}`);
@@ -167,6 +175,7 @@ export async function loadTodaysVideo(client: Client, now: Date = new Date()): P
       const { data: renders, error: renderError } = await client.from("video_renders").select("status, error").eq("campaign_asset_id", assetId).order("created_at", { ascending: false }).limit(1);
       if (renderError) throw new Error(`today's video lookup failed (renders): ${renderError.message}`);
       render = ((renders ?? []) as Array<{ status: string; error: string | null }>)[0] ?? null;
+      if (render?.status === "ready") retired = (await loadRetiredAssetIds(client, [assetId])).has(assetId);
     }
     if (assetId) {
       // video_posts exists once migration 0043 is applied; before that the card simply shows no posts.
@@ -180,6 +189,7 @@ export async function loadTodaysVideo(client: Client, now: Date = new Date()): P
     latest: campaign ? { thesis: campaign.thesis, status: campaign.status, createdAt: campaign.created_at } : null,
     render,
     platformsPosted,
+    retired,
     failedDraft,
     startOfToday: startOfDay(now).toISOString(),
   });

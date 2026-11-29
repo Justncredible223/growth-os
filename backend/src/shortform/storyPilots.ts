@@ -9,9 +9,9 @@ import { OFFICIAL_HANDLE, type Claim, type PayoffSpec, type Rect, type SceneSpec
  * "Best day ever: +$3,100. Then -$3,060." (rebuild of pilot 20, the trailing floor). Beats:
  *   1. hook      the best day, in one number
  *   2. contrast  the worst day, in one number
- *   3. plain     what a trailing floor is, in words a stranger knows
+ *   3. plain     that how a trailing floor behaves depends on the firm
  *   4. so        the account sits $60 under its floor
- *   5. stakes    most firms close an account at that point
+ *   5. stakes    breaking a rule has consequences, which vary by firm, account type and stage
  *   6. loop      the hook again, and one thing to do
  */
 const REC = "rec.hs-trailing-account.v1";
@@ -19,6 +19,8 @@ const VOICE = "edge-tts en-US-AndrewMultilingualNeural (pipeline default; the ow
 const VISUAL_STYLE = "payoff-zoom-card-v1";
 const CALENDAR_CLIP = { start: 2.0, end: 7.0 } as const;
 const FLOOR_CLIP = { start: 17.3, end: 24.0 } as const;
+/** The same held screen for longer: the stakes line is long, and the clip must cover its spoken length. */
+const STAKES_CLIP = { start: 17.3, end: 29.3 } as const;
 
 interface Zoom {
   crop: Rect;
@@ -87,7 +89,7 @@ export function pilot20StoryPlan(): ScenePlan {
     planId: "pilot-20-story-a",
     title: "Why a +$3,100 day still ended under the floor",
     series: "Read the Rule",
-    topic: "A trailing drawdown floor is set by an account's best day, so a huge win can leave an account closer to its floor",
+    topic: "A sample trailing-drawdown account: a big winning day, then a big losing day, and equity below its floor",
     hook: "Best day ever: +$3,100. Then -$3,060.",
     experimentId: PILOT_EXPERIMENT_ID,
     variationId,
@@ -97,24 +99,24 @@ export function pilot20StoryPlan(): ScenePlan {
     requiredAssets: [],
     scenes: [
       zoom(
-        { sceneId: "p20s-s1-hook", first: true, narration: "Best day ever: plus $3,100.", takeaway: "The account's best day.", headline: "+$3,100. Best day ever.", caption: "The best single day.", seconds: 2.6, disclosure: "Demo data" },
+        { sceneId: "p20s-s1-hook", first: true, narration: "Best day ever: plus $3,100.", takeaway: "The account's best day.", headline: "+$3,100. Best day ever.", caption: "The best single day.", seconds: 2.2, disclosure: "Demo data" },
         BEST_DAY, CALENDAR_CLIP,
       ),
       zoom(
-        { sceneId: "p20s-s2-contrast", narration: "Then the worst: minus $3,060.", takeaway: "Four days later, the worst day.", headline: "-$3,060. Then this.", caption: "The worst single day.", seconds: 2.4, disclosure: "Demo data" },
+        { sceneId: "p20s-s2-contrast", narration: "Then the worst: minus $3,060.", takeaway: "Four days later, the worst day.", headline: "-$3,060. Then this.", caption: "The worst single day.", seconds: 2.1, disclosure: "Demo data" },
         WORST_DAY, CALENDAR_CLIP,
       ),
       words(
-        { sceneId: "p20s-s3-plain", narration: "A trailing floor follows your peak, not your balance.", takeaway: "What a trailing floor is.", headline: "The floor follows your peak.", caption: "Not your balance.", seconds: 3.0, disclosure: "Demo data", spec: WORDS_SPEC },
-        [{ id: "p20s-c3", type: "concept", text: "A trailing drawdown floor is set by the account's own peak, not by today's balance.", evidence: [] }],
+        { sceneId: "p20s-s3-plain", narration: "Trailing drawdown behavior depends on the firm's calculation rules.", takeaway: "What the floor depends on.", headline: "Trailing rules vary by firm.", caption: "Check how yours is calculated.", seconds: 3.0, disclosure: "Demo data", spec: WORDS_SPEC },
+        [{ id: "p20s-c3", type: "concept", text: "Trailing drawdown behavior depends on the firm's calculation rules.", evidence: [] }],
       ),
       zoom(
-        { sceneId: "p20s-s4-so", narration: "So this account sits $60 under its floor.", takeaway: "Net positive, and still under the floor.", headline: "$60 under the floor.", caption: "Still up on the month.", seconds: 2.8, disclosure: "Demo data" },
+        { sceneId: "p20s-s4-so", narration: "On this sample account, equity sits $60 under its floor.", takeaway: "Net positive, and still under the floor.", headline: "$60 under the floor.", caption: "Still up on the month.", seconds: 2.8, disclosure: "Demo data" },
         FLOOR_BUFFER, FLOOR_CLIP,
       ),
       zoom(
-        { sceneId: "p20s-s5-stakes", narration: "Below the floor, most firms close the account.", takeaway: "Why it matters.", headline: "Most firms close it there.", caption: "Check your own firm's rule.", seconds: 2.8, disclosure: "Demo data", spec: WORDS_SPEC },
-        BELOW_FLOOR, FLOOR_CLIP,
+        { sceneId: "p20s-s5-stakes", narration: "Breaking a prop firm's trading rules can have consequences that vary by firm, account type and evaluation stage.", takeaway: "Why it matters.", headline: "Consequences vary by firm.", caption: "Check your own firm's rule.", seconds: 5.5, disclosure: "Demo data", spec: WORDS_SPEC },
+        BELOW_FLOOR, STAKES_CLIP,
       ),
       words(
         { sceneId: "p20s-s6-close", narration: "Best day, then worst day. Know where your floor is before your next trade.", takeaway: "Know your floor before the next trade.", headline: "+$3,100. Then -$3,060.", caption: "Know your floor before your next trade.", seconds: 4.4, disclosure: "Demo data", cta: CTA },

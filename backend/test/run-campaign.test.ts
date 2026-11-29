@@ -183,10 +183,10 @@ describe("api/run-campaign.ts handler -- motion-concept payload construction", (
     expect(body.motionConcepts.map((c) => c.id).slice(0, 30)).toEqual(OFFERED_DAILY_CONCEPT_IDS.slice(0, 30));
     // 2026-10-07: nothing else is offered (EXTRA_OFFERED_CONCEPT_IDS is empty; the conviction video is cleared too).
     expect(body.motionConcepts.every((c) => /^after-/.test(c.id))).toBe(true); // the After the trade cuts only (2026-11-14)
-    expect(body.motionConcepts.length).toBeGreaterThanOrEqual(20);
+    expect(body.motionConcepts.length).toBeGreaterThanOrEqual(19); // both explain-06 cuts are held (2026-11-28)
     // Each concept carries its day in the fixed daily order, and nextConceptId is the first one on offer.
     const withDay = (result.body as { motionConcepts: Array<{ id: string; day: number }>; nextConceptId: string | null }).motionConcepts;
-    expect(withDay.slice(0, 20).map((c) => c.day)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+    expect(withDay.slice(0, 19).map((c) => c.day)).toEqual(Array.from({ length: 19 }, (_, i) => i + 1));
     expect((result.body as { nextConceptId: string | null }).nextConceptId).toBe("after-01-copy-trading-risk"); // day order since 2026-11-14 (strategy-first retired)
     // No cut is a near-copy of another, so none is hidden.
     expect((result.body as { hiddenNearCopyConceptIds: string[] }).hiddenNearCopyConceptIds).toEqual([]);

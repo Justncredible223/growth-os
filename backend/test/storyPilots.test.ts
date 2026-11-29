@@ -35,18 +35,24 @@ describe("story rebuild of pilot 20 (the trailing floor)", () => {
     const beats = plan.scenes.map((s) => s.narration);
     expect(beats[0]).toMatch(/best day ever.*3,100/i);
     expect(beats[1]).toMatch(/worst.*3,060/i);
-    expect(beats[2]).toMatch(/trailing floor follows your peak, not your balance/i);
+    expect(beats[2]).toBe("Trailing drawdown behavior depends on the firm's calculation rules.");
     expect(beats[3]).toMatch(/\$60 under its floor/i);
-    expect(beats[4]).toMatch(/most firms close the account/i);
+    expect(beats[4]).toBe("Breaking a prop firm's trading rules can have consequences that vary by firm, account type and evaluation stage.");
     expect(beats[5]).toMatch(/best day, then worst day/i);
     expect(plan.hook).toBe("Best day ever: +$3,100. Then -$3,060.");
   });
 
-  it("explains the jargon before it leans on it", () => {
+  it("no catalog plan shows or says what most firms do to an account", () => {
+    // Claim texts are left out: they quote the recorded app screen as evidence and are never drawn.
+    const shown = MOTION_SCENE_PLANS.flatMap((p) => p.scenes.map((s) => `${p.planId}: ${JSON.stringify([s.narration, s.headline, s.captionText, s.takeaway, s.cta, s.chart, s.teach])}`));
+    expect(shown.filter((t) => /most(?: prop)? firms/i.test(t))).toEqual([]);
+  });
+
+  it("says the floor depends on the firm's rules before it leans on the floor, and never how every floor moves", () => {
     const firstFloor = plan.scenes.findIndex((s) => /floor/i.test(s.narration));
-    const gloss = plan.scenes.findIndex((s) => /floor follows your peak/i.test(s.narration));
-    expect(gloss).toBeGreaterThanOrEqual(0);
-    expect(gloss).toBeLessThanOrEqual(firstFloor);
+    const rule = plan.scenes.findIndex((s) => /trailing drawdown behavior depends/i.test(s.narration));
+    expect(rule).toBeGreaterThanOrEqual(0);
+    expect(rule).toBeLessThan(firstFloor);
   });
 
   it("opens on a figure, keeps words per screen low, and only later scenes may lead with words", () => {

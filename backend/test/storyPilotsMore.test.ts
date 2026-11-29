@@ -44,10 +44,9 @@ describe("story rebuilds of pilots 19, 21 and 22", () => {
     }
   });
 
-  it("explain the target before leaning on it, and end on the hook's own figure with the one invitation", () => {
-    for (const p of [pilot19StoryPlan(), pilot21StoryPlan()]) {
-      expect(p.scenes.some((s) => /profit target is (what|the amount)/i.test(s.narration)), p.planId).toBe(true);
-    }
+  it("tie payout and passing to the firm's rules, and end on the hook's own figure with the one invitation", () => {
+    expect(pilot19StoryPlan().scenes.map((s) => s.narration)).toContain("Payout eligibility depends on the firm's account rules.");
+    expect(pilot21StoryPlan().scenes.map((s) => s.narration)).toContain("Passing depends on the firm's account rules.");
     for (const p of MORE_STORY_PILOTS) {
       const last = p.scenes[p.scenes.length - 1]!;
       expect(p.scenes.filter((s) => s.cta)).toHaveLength(1);

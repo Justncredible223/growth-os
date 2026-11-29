@@ -9,6 +9,7 @@ import { draftResearch, formatResearchAsText, type ResearchReport } from "./rese
 import { extractMotionConceptRefFromRationale } from "../../scripts/video-factory/motionCatalog.js";
 import { MANUAL_MOTION_CONCEPT_TITLE_PREFIX } from "../opportunities/manualMotionConcept.js";
 import { MOTION_SCENE_PLANS } from "../shortform/motionPlans.js";
+import { heldReason } from "../shortform/heldPlans.js";
 import { spokenScriptOf } from "./contentQualityGate.js";
 import { assertMeetsRenderBar } from "../shortform/storyScore.js";
 import { loadManifest, validateScenePlan } from "../shortform/scenePlan.js";
@@ -215,6 +216,8 @@ export async function runCampaignPipeline(
     // fail later at render time -- the owner finds out immediately, before
     // spending any review-agent budget on a request that could never
     // actually render with motion.
+    const held = heldReason(plan);
+    if (held) throw new Error(`Motion concept "${motionConceptId}" is held, so no script was drafted: ${held}.`);
     assertMeetsRenderBar(plan);
     const planValidation = validateScenePlan(plan, loadManifest(), { checkFiles: true });
     if (!planValidation.ok) {
