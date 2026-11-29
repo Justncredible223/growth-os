@@ -321,11 +321,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // A draft run that never finished (a dead dispatch, a killed job) would hold its concept and the day's one request forever;
     // after 25 minutes with no update it is marked failed so the refill below can try again. See campaignRunSweep.ts.
     results.push(await runStep("campaign_run_sweep", () => expireStuckCampaignRuns(client)));
+    // PAUSED 2026-11-28 (owner): the automatic request below is retired in src/retiredSteps.ts. When it is on, it:
     // Keeps a few chart cards waiting in Approvals (owner request 2026-10-01). It only queues drafts; approving, and so
     // rendering, stays the owner's action. Bounded: Tuesdays and Fridays only (two a week), one request a day, at most 1 waiting at once, each concept requested once, a blocked script not requested again, at most three automatic attempts a day.
     results.push(
-      await runStep("chart_card_requests", () =>
-        runDailyChartCardRequests({
+      await runStep("chart_card_requests", async () => {
+        const retired = retiredStepSkip("chart_card_requests");
+        if (retired) return retired;
+        return runDailyChartCardRequests({
           isPaused: async () => {
             const { data } = await client.from("system_settings").select("paused").eq("id", true).maybeSingle();
             return Boolean((data as { paused?: boolean } | null)?.paused);
@@ -344,8 +347,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             await linkRefillAttempt(client, attemptId, { opportunityId: queued.opportunityId, campaignRunRequestId: queued.campaignRunRequestId }).catch(() => {});
             return queued;
           },
-        }),
-      ),
+        });
+      }),
     );
   }
 

@@ -29,6 +29,9 @@ export const RETIRED_STEPS: Readonly<Record<string, RetiredStep>> = {
   // api/growth-pulse.ts. Owner decision 2026-11-08 (idle features, nothing downstream uses them): off by flag, nothing deleted.
   partnerships_discovery: { retiredOn: "2026-11-08", reason: "idle feature, owner retired it" },
   engagement_autofill: { retiredOn: "2026-11-08", reason: "idle feature, owner retired it; the 13 existing drafts are kept" },
+  // api/growth-pulse.ts. Owner decision 2026-11-28: pause automatic video requests until results can be measured. Manual
+  // video requests, and rendering what the owner approves, are unchanged.
+  chart_card_requests: { retiredOn: "2026-11-28", reason: "automatic video paused until results can be measured" },
 };
 
 export function isStepRetired(step: string, table: Readonly<Record<string, RetiredStep>> = RETIRED_STEPS): boolean {
