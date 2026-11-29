@@ -10,6 +10,8 @@ import type { ReviewHolds } from "./reviewHeldConcepts.js";
 import type { AttemptReservation } from "./refillAttempts.js";
 
 /**
+ * PAUSED since 2026-11-28: the scheduled step that calls this is retired (src/retiredSteps.ts, "chart_card_requests").
+ *
  * The daily chart-card refill: keeps a few chart cards waiting in Approvals so there is always something fresh to
  * approve, without the owner requesting each one. It only REQUESTS (queues a draft); approving, and so rendering,
  * stays the owner's action in the app. It is bounded five ways: only on VIDEO_REQUEST_WEEKDAYS (two a week, owner 2026-10-24), one request per calendar day in total (owner rule,

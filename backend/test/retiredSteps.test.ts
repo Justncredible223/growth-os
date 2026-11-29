@@ -187,24 +187,83 @@ describe("api/growth-pulse retirement", { timeout: 60_000 }, () => {
     expect(calls.userId).toBe(1);
   });
 
-  it("chart_card_requests is paused: it reports the skip and the other video steps still run", async () => {
-    const handler = await loadHandler();
-    const out = await run(handler, { videoReconciliation: "1" });
-    const byStep = Object.fromEntries(out.body.results.map((r: any) => [r.step, r]));
-    expect(byStep.chart_card_requests.ok).toBe(true);
-    expect(byStep.chart_card_requests.detail).toMatch(/^skipped -- retired 2026-11-28/);
-    for (const step of ["video_render_reconciliation", "video_render_dispatch_sweep", "campaign_run_sweep"]) {
-      expect(byStep[step], step).toBeTruthy();
-      expect(byStep[step].detail).not.toMatch(/retired/);
-    }
-  });
-
   it("step list and ordering for the X group is unchanged apart from x_mentions being a skip", async () => {
     mentionsToServe = [{ id: "9" }];
     const handler = await loadHandler(true);
     const out = await run(handler, { x: "1" });
     expect(out.status).toBe(200);
     expect(out.body.results.map((r: any) => r.step)).toEqual(["x_mentions", "x_inbound", "x_prospecting"]);
+  });
+});
+
+describe("api/growth-pulse automatic video pause", { timeout: 60_000 }, () => {
+  const enqueue = vi.fn(async () => ({ campaignRunRequestId: "run-1", opportunityId: "opp-1" }));
+  const reserve = vi.fn(async () => ({ ok: true, attemptId: "attempt-1" }));
+  const outbound = vi.fn(async () => {
+    throw new Error("no network call is expected");
+  });
+
+  beforeEach(() => {
+    vi.resetModules();
+    enqueue.mockClear();
+    reserve.mockClear();
+    outbound.mockClear();
+    process.env.CRON_SECRET = "s3cret";
+    vi.stubGlobal("fetch", outbound);
+    // Tuesday 2026-12-01, 9:00 AM Arizona: a request day, so only the pause stands between the step and a request.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T16:00:00Z"));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** Runs the video group with everything the refill needs ready to succeed. Sibling steps are faked, so none of them can fail. */
+  async function runVideoGroup() {
+    mock("../src/lib/supabaseClient", () => ({ getServiceClient: () => fakeClient() }));
+    mock("../src/lib/integrationHealth", () => ({ recordSyncAttempt: async () => {}, recordSyncSuccess: async () => {}, recordSyncFailure: async () => {} }));
+    mock("../src/video/videoRenderReconciliation", () => ({ reconcileVideoRenders: async () => "reconciled", sweepStuckVideoRenderDispatches: async () => "swept" }));
+    mock("../src/video/campaignRunSweep", () => ({ expireStuckCampaignRuns: async () => "expired none" }));
+    const dailyLimit = await vi.importActual<typeof import("../src/video/dailyLimit")>("../src/video/dailyLimit");
+    mock("../src/video/dailyLimit", () => ({ ...dailyLimit, motionRequestedToday: async () => null }));
+    const holds = await vi.importActual<typeof import("../src/video/reviewHeldConcepts")>("../src/video/reviewHeldConcepts");
+    mock("../src/video/reviewHeldConcepts", () => ({ ...holds, loadReviewHolds: async () => ({ heldTitles: new Set<string>(), rejectedToday: null }) }));
+    mock("../src/video/refillLock", () => ({ withRefillLock: async (_client: unknown, work: () => Promise<string>) => work() }));
+    mock("../src/video/refillAttempts", () => ({ reserveRefillAttempt: reserve, linkRefillAttempt: async () => {} }));
+    mock("../api/run-campaign", () => ({ motionConceptStates: async () => new Map() }));
+    mock("../src/opportunities/requestMotionConcept", () => ({ enqueueMotionConceptRequest: enqueue }));
+
+    const handler = (await import("../api/growth-pulse")).default;
+    const { res, out } = fakeRes();
+    await handler({ method: "POST", headers: { authorization: "Bearer s3cret" }, query: { videoReconciliation: "1" } } as any, res);
+    return Object.fromEntries(out.body.results.map((r: any) => [r.step, r]));
+  }
+
+  it("chart_card_requests is paused: on a request day it never calls the outbound video request", async () => {
+    const byStep = await runVideoGroup();
+
+    expect(byStep.chart_card_requests.ok).toBe(true);
+    expect(byStep.chart_card_requests.detail).toMatch(/^skipped -- retired 2026-11-28/);
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(reserve).not.toHaveBeenCalled();
+    expect(outbound).not.toHaveBeenCalled();
+    // The other video steps are not part of the pause.
+    expect(byStep.video_render_reconciliation).toMatchObject({ ok: true, detail: "reconciled" });
+    expect(byStep.video_render_dispatch_sweep).toMatchObject({ ok: true, detail: "swept" });
+    expect(byStep.campaign_run_sweep).toMatchObject({ ok: true, detail: "expired none" });
+  });
+
+  it("control: with the pause entry removed, the same setup does make the request", async () => {
+    const retired = await vi.importActual<typeof import("../src/retiredSteps")>("../src/retiredSteps");
+    mock("../src/retiredSteps", () => ({ ...retired, retiredStepSkip: (step: string) => (step === "chart_card_requests" ? null : retired.retiredStepSkip(step)) }));
+    const byStep = await runVideoGroup();
+
+    expect(byStep.chart_card_requests.ok).toBe(true);
+    expect(byStep.chart_card_requests.detail).toMatch(/^requested 1 /);
+    expect(reserve).toHaveBeenCalledTimes(1);
+    expect(enqueue).toHaveBeenCalledTimes(1);
   });
 });
 

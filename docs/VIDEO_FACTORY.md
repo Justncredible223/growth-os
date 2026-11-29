@@ -299,6 +299,10 @@ hand-timed against the `.srt` by a human.
 
 ## Chart-card concepts: keeping the queue varied
 
+**Automatic requests are paused since 2026-11-28** (owner): the `chart_card_requests` step is retired in
+`backend/src/retiredSteps.ts`. Manual requests and rendering are unchanged. What the refill does when it is on is
+described below.
+
 The app offers only chart-card concepts, and the daily refill requests them one
 theme at a time (`src/video/dailyChartCardRequests.ts` round-robins across each
 concept's first `expectedTopic`). Three families exist:
