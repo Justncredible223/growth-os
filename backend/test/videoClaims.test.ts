@@ -270,3 +270,21 @@ describe("the after-19 title", () => {
     expect(planOf("after-19-trailing-floor").title).toBe("After the trade: trailing drawdown and your distance to the floor");
   });
 });
+
+describe("payout and profitability claims (ruling 1128-C D1)", () => {
+  const unqualified = /block(?:s|ed)?(?: [\w-]+){0,3} payouts?\b|payout blocker|payout still at risk|hold up a payout|before (?:you request )?a payout\b[^"]*cap|blocks profitable/i;
+
+  it("appear in no catalog plan or search description", () => {
+    const texts = [
+      ...MOTION_SCENE_PLANS.map((p) => `${p.planId}: ${JSON.stringify([p.title, p.topic, p.hook, p.scenes.map((s) => [s.narration, s.headline, s.captionText, s.takeaway, s.cta, s.teach])])}`),
+      JSON.stringify(SEARCH_TOPICS),
+    ];
+    expect(texts.filter((t) => unqualified.test(t))).toEqual([]);
+  });
+
+  it("matches the wording that was removed", () => {
+    for (const old of ["Your best day can block your payout.", "The payout blocker", "Health score 80. Payout still at risk.", "The rule that blocks profitable traders from payouts."]) {
+      expect(old).toMatch(unqualified);
+    }
+  });
+});

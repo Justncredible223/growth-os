@@ -20,6 +20,7 @@ export const RETIRED_VIDEO_NOTICE = "Retired — contains outdated claims. Do no
 export const CORRECTED_PLAN_IDS: readonly string[] = [
   "pilot-4-best-day-blocks-payout",
   "pilot-4-best-day-blocks-payout--b",
+  "pilot-4-best-day-blocks-payout--c",
   "pilot-19-story-a",
   "pilot-20-story-a",
   "pilot-20-the-floor-doesnt-come-back-down",
@@ -49,6 +50,12 @@ export const RETIRED_CAPTION_SENTENCES: readonly string[] = [
   "A prop account can have two limits at once",
   "Many prop firms cap how much of your total profit a single day can make",
   "Some firms cap how much profit one day can hold",
+  "One profitable day can put an account over a consistency cap",
+  "A consistency cap can hold up a payout even when the account is profitable",
+  "An account can look healthy and still be over a consistency cap",
+  "Your Best Day Can Block Your Payout",
+  "The Consistency Rule That Blocks Profitable Traders",
+  "Healthy Account, Payout Still at Risk",
 ];
 
 export interface StoredPlanRef {
