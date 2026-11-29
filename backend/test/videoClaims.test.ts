@@ -295,7 +295,13 @@ describe("payout claims in the source text (ruling 1128-C D1)", () => {
     "src/shortform/pilots.ts", "src/shortform/explainers.ts", "src/shortform/afterTheTrade.ts", "src/shortform/storyPilotsMore.ts",
     "src/shortform/youtubeSearchTitles.ts", "src/inbound/inboundResponseWriter.ts", "src/content/fillbookShowcase.ts",
   ];
-  const removed = /block(?:s|ed)?(?: [w-]+){0,3} payouts?|holds? the payout|get that payout|payout math flipped|know exactly how far your payout|payout still at risk|payout blocker|blocks profitable|how to pass a prop firm/i;
+  const removed = /block(?:s|ed)?(?: [\w-]+){0,3} payouts?\b|holds? the payout|get that payout|payout math flipped|know exactly how far your payout|payout still at risk|payout blocker|blocks profitable|how to pass a prop firm/i;
+
+  it("matches the removed wording", () => {
+    for (const old of ["Your best day can block your payout.", "A rule that blocks payouts.", "The rule that blocks your payout", "One unmet check holds the payout."]) {
+      expect(old).toMatch(removed);
+    }
+  });
 
   it("are gone from catalog text, descriptions and writer prompts", () => {
     expect(files.filter((f) => removed.test(readFileSync(f, "utf8")))).toEqual([]);

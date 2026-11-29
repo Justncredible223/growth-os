@@ -1822,7 +1822,7 @@ export const PILOT_ANGLES: ScenePlan[] = [
       { narration: "$20.37 a day. How far is the payout?", headline: "$20.37 a day", caption: "129 trading days to payout-ready.", takeaway: "A daily average becomes a timeline." },
       { narration: "The target is 13% done, with $2,612.92 to go. Minimum days are met at 19, and the best day is over the consistency cap.", headline: "13% of the target", caption: "$2,612.92 still to go.", takeaway: "Each payout requirement moves separately." },
       { narration: "Sample account, projected pace. Your firm's payout policy has the final word.", headline: "A projection, not a forecast", caption: "Your firm's payout policy has the final word.", takeaway: "Confirm the policy with your firm." },
-      { narration: "Turn your daily average into a date.", headline: "Turn it into a date.", caption: "Track yours at fillbookhq.com.", takeaway: "It is a projection, not a date." },
+      { narration: "Turn your daily average into a date.", headline: "Turn it into a date.", caption: "Track yours at fillbookhq.com.", takeaway: "A daily average becomes a projection." },
     ],
     captionBody: "A daily average turned into distance from a payout. A projection from demo data, not a prediction.",
     youtubeTitle: "$20.37 a Day: How Far Is the Payout Really?",
