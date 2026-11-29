@@ -79,7 +79,7 @@ export const SEARCH_TOPICS: readonly SearchTopic[] = [
   {
     id: "evaluation",
     match: /would your trades pass|evaluation rules|breach|prop firm before you pay/,
-    phrase: "How to pass a prop firm evaluation",
+    phrase: "Checking trades against evaluation rules",
     short: "Prop firm evaluation",
     tags: ["PropFirm", "PropFirmChallenge", "FundedTrader"],
     explainer: "Replaying trades against a firm's evaluation rules shows whether they would have passed, which is different from not breaching.",

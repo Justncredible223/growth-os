@@ -103,7 +103,7 @@ export const STRATEGY_HOOKS: readonly StrategyHook[] = [
   {
     explainer: "explain-02-consistency-rule",
     chartFrom: "demand-zone",
-    headline: "Payout at risk from 1 day?",
+    headline: "1 day. At risk? Rules vary.",
     caption: "Limits vary by account.",
     say: "One big profit day can look great, but does it affect your payout eligibility under your firm's rule?",
     recorded: true,

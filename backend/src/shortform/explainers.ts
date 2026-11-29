@@ -370,7 +370,7 @@ export const EXPLAINERS: readonly ExplainerInput[] = [
     topic: "A sample payout timeline: days to payout-ready at the current daily pace",
     teach: [
       { headline: "Pace turns a target into time.", caption: "Your average daily profit tells you roughly how long a target takes.", say: "Your average daily profit turns a target into time, so you can see roughly how long it will take.", take: "Pace turns targets into time." },
-      { headline: "Payouts have more than one rule.", caption: "Trading days, targets and consistency can all need to be met.", say: "A payout can need several rules met at once, like trading days, a target and consistency.", take: "Payouts need several rules." },
+      { headline: "A payout can need several rules.", caption: "Trading days, targets and consistency can all need to be met.", say: "A payout can need several rules met at once, like trading days, a target and consistency.", take: "Payouts can need several rules." },
       { headline: "The trap: forcing the pace.", caption: "Trying to shorten the timeline usually means bigger size.", say: "The trap is trying to shorten the timeline, which usually means trading bigger than your plan.", take: "Don't force the pace." },
       { headline: "Check each payout rule.", caption: "List every rule your firm needs and where you stand on each.", say: "List every rule your firm needs for a payout and check where you stand on each one.", take: "Check every payout rule." },
     ],

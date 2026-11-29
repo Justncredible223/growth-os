@@ -112,9 +112,9 @@ const P19_PAY = { start: 18.0, end: 25.0 } as const;
 export function pilot19StoryPlan(): ScenePlan {
   return buildStoryPlan({
     planId: "pilot-19-story-a",
-    title: "17 green days and still short of the payout",
+    title: "17 green days and still short of the target",
     series: "Read the Rule",
-    topic: "One losing day roughly the size of the gap left to a payout profit target",
+    topic: "One losing day roughly the size of the gap left to a profit target",
     hook: "17 green days. One -$1,504 loss.",
     variationId: "p19-story-a",
     expectedTopic: "payout_readiness",

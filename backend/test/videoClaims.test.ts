@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { MOTION_SCENE_PLANS, OFFERED_DAILY_CONCEPT_IDS } from "../src/shortform/motionPlans";
 import { SEARCH_TOPICS } from "../src/shortform/youtubeSearchTitles";
@@ -286,5 +287,29 @@ describe("payout and profitability claims (ruling 1128-C D1)", () => {
     for (const old of ["Your best day can block your payout.", "The payout blocker", "Health score 80. Payout still at risk.", "The rule that blocks profitable traders from payouts."]) {
       expect(old).toMatch(unqualified);
     }
+  });
+});
+
+describe("payout claims in the source text (ruling 1128-C D1)", () => {
+  const files = [
+    "src/shortform/pilots.ts", "src/shortform/explainers.ts", "src/shortform/afterTheTrade.ts", "src/shortform/storyPilotsMore.ts",
+    "src/shortform/youtubeSearchTitles.ts", "src/inbound/inboundResponseWriter.ts", "src/content/fillbookShowcase.ts",
+  ];
+  const removed = /block(?:s|ed)?(?: [w-]+){0,3} payouts?|holds? the payout|get that payout|payout math flipped|know exactly how far your payout|payout still at risk|payout blocker|blocks profitable|how to pass a prop firm/i;
+
+  it("are gone from catalog text, descriptions and writer prompts", () => {
+    expect(files.filter((f) => removed.test(readFileSync(f, "utf8")))).toEqual([]);
+  });
+
+  it("keeps the softened consistency videos in the consistency search topic", () => {
+    const consistency = SEARCH_TOPICS.find((s) => s.id === "consistency")!;
+    for (const id of ["pilot-4-best-day-blocks-payout", "pilot-4-best-day-blocks-payout--b", "pilot-4-best-day-blocks-payout--c"]) {
+      const p = planOf(id);
+      expect(`${p.title} ${p.topic} ${p.hook}`.toLowerCase(), id).toMatch(consistency.match);
+    }
+  });
+
+  it("marks an old description of a softened video as retired", () => {
+    expect(retiredVideoProblems(null, ["Your best day can block your payout. #PropFirm"])).toHaveLength(1);
   });
 });

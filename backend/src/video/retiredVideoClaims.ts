@@ -21,6 +21,8 @@ export const CORRECTED_PLAN_IDS: readonly string[] = [
   "pilot-4-best-day-blocks-payout",
   "pilot-4-best-day-blocks-payout--b",
   "pilot-4-best-day-blocks-payout--c",
+  "pilot-9-payout-countdown",
+  "explain-16-payout-pace",
   "pilot-19-story-a",
   "pilot-20-story-a",
   "pilot-20-the-floor-doesnt-come-back-down",
@@ -56,6 +58,18 @@ export const RETIRED_CAPTION_SENTENCES: readonly string[] = [
   "Your Best Day Can Block Your Payout",
   "The Consistency Rule That Blocks Profitable Traders",
   "Healthy Account, Payout Still at Risk",
+  "Your best day can block your payout",
+  "Healthy account. Payout still at risk",
+  "Health score 80. Payout still at risk",
+  "The rule that blocks profitable traders",
+  "one unmet check holds the payout",
+  "One unmet check holds the payout",
+  "Payout at risk from 1 day",
+  "1 big profit day. Payout at risk",
+  "the day payout math flipped",
+  "129 trading days to payout.",
+  "still short of the payout",
+  "How to pass a prop firm evaluation",
 ];
 
 export interface StoredPlanRef {
