@@ -175,9 +175,19 @@ class NetworkGrowthOsRepository(
                                 signups = ch.getInt("signups"),
                                 activated = ch.getInt("activated"),
                                 firstPaidConversions = ch.getInt("firstPaidConversions"),
+                                onboardingCompleted = if (ch.has("onboardingCompleted")) ch.getInt("onboardingCompleted") else null,
                             )
                         },
                         attributionNote = gl.getString("attributionNote"),
+                        funnelUnknown = gl.getString("funnelConnectionStatus") == "unknown",
+                        onboardingCompleted = if (gl.has("onboardingCompleted")) gl.getInt("onboardingCompleted") else null,
+                        lastReceivedAt = gl.optStringOrNull("lastReceivedAt"),
+                        reportingSince = gl.optStringOrNull("reportingSince"),
+                        subscriptionsStartedNote = gl.optStringOrNull("subscriptionsStartedNote"),
+                        accountsCreated = if (gl.isNull("accountsCreated")) null else gl.getInt("accountsCreated"),
+                        registrationsUnavailableReason = gl.optJSONObject("registrations")?.optStringOrNull("reason"),
+                        trialingUnavailableReason = gl.optJSONObject("trialing")?.optStringOrNull("reason"),
+                        paidUnavailableReason = gl.optJSONObject("paidSubscriptions")?.optStringOrNull("reason"),
                     )
                 },
             ),
@@ -187,6 +197,9 @@ class NetworkGrowthOsRepository(
                 AttributionSummary(
                     signupsLast7Days = attr.optInt("signupsLast7Days", 0),
                     topSource = attr.optStringOrNull("topSource"),
+                    funnelConnectionStatus = attr.optStringOrNull("funnelConnectionStatus"),
+                    lastReceivedAt = attr.optStringOrNull("lastReceivedAt"),
+                    registrationsUnavailableReason = attr.optJSONObject("registrations")?.optStringOrNull("reason"),
                 )
             } ?: AttributionSummary(0, null),
         )
