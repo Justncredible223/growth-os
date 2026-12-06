@@ -14,6 +14,8 @@ import { REPEAT_OVERLAP, wordOverlap } from "../content/xPostReceipt.js";
  * list, where the owner posts it by hand exactly like Today's X Post. Rules, all enforced here and tested:
  *  - OFF unless HQ_HANDOFF_TOKEN is set (and at least 32 characters) and HQ_HANDOFF is not "off". When off the route answers 404,
  *    which HQ's client treats as "stop and retry later".
+ *  - HQ_LEGACY_HANDOFF=refuse switches off THIS bearer-only handoff alone (404), leaving the signed intake (hqDraftIntake.ts) as it is,
+ *    so an older HQ release cannot push drafts that carry no approval proof.
  *  - The token is compared in constant time. Nothing is ever posted, followed, liked or sent: the draft only lands in Approvals.
  *  - HQ's own verdict and desk decision are stored as information for the owner, never as authorization.
  *  - Text with a link, an unverified claim, a false giveaway claim or an em dash is refused (the same guards our own drafts use).
@@ -38,9 +40,14 @@ export interface HqHandoffDraft {
 
 export type HqHandoffValidation = { ok: true; draft: HqHandoffDraft } | { ok: false; status: number; error: string };
 
+/** Unset, empty or "allow" keeps the bearer-only handoff. Any other value refuses it, so a mistyped "refuse" fails closed. */
+export function hqLegacyHandoffRefused(env: Record<string, string | undefined> = process.env): boolean {
+  return !["", "allow"].includes(env.HQ_LEGACY_HANDOFF ?? "");
+}
+
 export function hqHandoffEnabled(env: Record<string, string | undefined> = process.env): boolean {
   const token = env.HQ_HANDOFF_TOKEN ?? "";
-  return token.length >= HQ_HANDOFF_MIN_TOKEN_LENGTH && env.HQ_HANDOFF !== "off";
+  return token.length >= HQ_HANDOFF_MIN_TOKEN_LENGTH && env.HQ_HANDOFF !== "off" && !hqLegacyHandoffRefused(env);
 }
 
 /** Constant-time check of the `Authorization: Bearer <token>` header against HQ_HANDOFF_TOKEN. */
@@ -221,10 +228,31 @@ export async function storeHqDraft(client: SupabaseClient, draft: HqHandoffDraft
 /** Word overlap at or above this with a waiting draft or a recent post means "the same post again". Same bar as Today's X Post receipt. */
 export const HQ_REPEAT_OVERLAP = REPEAT_OVERLAP;
 
-/** "a draft waiting in Approvals" / "a post from the last 30 days", or null when the text is new enough. Best effort: a failed read admits. */
-export async function findCloseDraft(client: SupabaseClient, text: string, now: Date): Promise<string | null> {
+/** Characters that show as nothing: format characters (zero-width, direction marks, tags) and the other default-ignorables. */
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+/** Every dash and hyphen, the minus sign and the hyphen look-alikes outside the dash category. */
+const DASH_LIKE = /[\p{Pd}\u2212\u2043\u02D7]/gu;
+
+/** NFKC, invisible characters replaced by [gap], every dash a plain hyphen, curly quotes made plain. */
+export function plainText(text: string, gap = ""): string {
+  return text.normalize("NFKC").replace(INVISIBLE, gap).normalize("NFKC").replace(DASH_LIKE, "-").replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"');
+}
+
+/** Markdown emphasis and code markers, which can sit inside a word without breaking how it reads. */
+export const EMPHASIS = /[*_~`]/g;
+
+/** Word overlap of two texts as they read: both normalised, with invisible characters once removed and once read as spaces. */
+export function repeatOverlap(a: string, b: string): number {
+  return Math.max(...["", " "].map((gap) => wordOverlap(plainText(a, gap).replace(EMPHASIS, ""), plainText(b, gap).replace(EMPHASIS, ""))));
+}
+
+/**
+ * "a draft waiting in Approvals" / "a post from the last 30 days", or null when the text is new enough. Best effort: a failed read admits,
+ * unless failClosed (the typed intake, hqDraftIntake.ts), where it throws.
+ */
+export async function findCloseDraft(client: SupabaseClient, text: string, now: Date, options: { failClosed?: boolean; includeApproved?: boolean } = {}): Promise<string | null> {
   try {
-    const { data: waiting } = await client
+    const { data: waiting, error: waitingError } = await client
       .from("campaign_assets")
       .select("id, campaigns!inner(status), content_versions(body, version)")
       .eq("stage", "ready_for_owner")
@@ -233,14 +261,32 @@ export async function findCloseDraft(client: SupabaseClient, text: string, now: 
       .limit(50);
     for (const asset of (waiting ?? []) as Array<{ content_versions: Array<{ body: string; version: number }> | null }>) {
       const latest = [...(asset.content_versions ?? [])].sort((x, y) => y.version - x.version)[0];
-      if (latest && wordOverlap(text, latest.body) >= HQ_REPEAT_OVERLAP) return "a draft already waiting in Approvals";
+      if (latest && repeatOverlap(text, latest.body) >= HQ_REPEAT_OVERLAP) return "a draft already waiting in Approvals";
     }
     const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
-    const { data: posts } = await client.from("x_own_posts").select("text").gte("created_at", since).limit(300);
+    const { data: posts, error: postsError } = await client.from("x_own_posts").select("text").gte("created_at", since).limit(300);
+    if (options.failClosed && (waitingError || postsError)) throw new Error("duplicate lookup failed");
     for (const p of (posts ?? []) as Array<{ text: string }>) {
-      if (wordOverlap(text, p.text) >= HQ_REPEAT_OVERLAP) return "a post from the last 30 days";
+      if (repeatOverlap(text, p.text) >= HQ_REPEAT_OVERLAP) return "a post from the last 30 days";
     }
-  } catch {
+    if (options.includeApproved) {
+      // Approved in the last 30 days: waiting for the owner to post it (or posted and not yet read back from X). Read after the waiting
+      // list, so a draft approved between the two reads is still seen.
+      const { data: approved, error: approvedError } = await client
+        .from("campaign_assets")
+        .select("id, campaigns!inner(status, decided_at), content_versions(body, version)")
+        .eq("asset_type", X_FEED_POST_ASSET_TYPE)
+        .eq("campaigns.status", "approved")
+        .gte("campaigns.decided_at", since)
+        .limit(200);
+      if (options.failClosed && approvedError) throw new Error("duplicate lookup failed");
+      for (const asset of (approved ?? []) as Array<{ content_versions: Array<{ body: string; version: number }> | null }>) {
+        const latest = [...(asset.content_versions ?? [])].sort((x, y) => y.version - x.version)[0];
+        if (latest && repeatOverlap(text, latest.body) >= HQ_REPEAT_OVERLAP) return "a draft approved in the last 30 days";
+      }
+    }
+  } catch (err) {
+    if (options.failClosed) throw err;
     return null;
   }
   return null;

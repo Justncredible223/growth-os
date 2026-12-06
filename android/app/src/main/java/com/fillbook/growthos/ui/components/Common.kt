@@ -164,13 +164,18 @@ fun openInBrowser(context: Context, url: String): Boolean = runCatching {
 }.getOrElse { false }
 
 /** "video_script" -> "Video script", "post" -> "Post" -- same lowercase-DB-value pattern as platformDisplayName. */
-fun assetTypeDisplayName(assetType: String): String =
-    assetType.replace('_', ' ').replaceFirstChar { it.uppercase() }
+fun assetTypeDisplayName(assetType: String): String = when (assetType) {
+    // Typed HQ drafts (backend hq/hqDraftIntake.ts): drafts to read and use by hand, never rendered or posted by the app.
+    "hq_video_package" -> "HQ video package"
+    "hq_content_calendar" -> "HQ content calendar"
+    "hq_article" -> "HQ article"
+    else -> assetType.replace('_', ' ').replaceFirstChar { it.uppercase() }
+}
 
 fun assetTypeIcon(assetType: String): ImageVector = when (assetType) {
-    "video_script" -> Icons.Filled.Movie
+    "video_script", "hq_video_package" -> Icons.Filled.Movie
     "thread" -> Icons.Filled.Forum
-    "article" -> Icons.Filled.Article
+    "article", "hq_article" -> Icons.Filled.Article
     else -> Icons.Filled.Notes
 }
 

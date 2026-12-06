@@ -72,6 +72,7 @@ import { listResearchRecords } from "../src/research/researchHandlers.js";
 import { PostingActionError, isMissingPostingTables, isPostingPlatform, loadPostingPlan, loadResults, recordManualStats, recordVideoPost, removeVideoPost } from "../src/posting/postingRepository.js";
 import { handleEngagement } from "../src/engagement/engagementApi.js";
 import { handleHqHandoff, xPostTextProblem } from "../src/hq/hqHandoff.js";
+import { HQ_INTAKE_MAX_TEXT, handleHqDraftIntake, hqDraftIntakeSwitchedOn, hqEditProblem, hqMetadataAfterOwnerEdit, isHqTypedAssetType } from "../src/hq/hqDraftIntake.js";
 import { PAUSE_LOOKBACK_DAYS, loadYieldEvents, queryYieldSummary } from "../src/prospecting/prospectingQueryYield.js";
 import { buildXPostImageCard } from "../src/content/xPostImageCard.js";
 import { durableRenderCapReason } from "../src/video/durableRenderCaps.js";
@@ -741,8 +742,10 @@ function hqNoteFromMetadata(metadata: unknown): { verdict: string; revisionCount
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Only the read-only video-status list is open to the automation token; every approve/reject/edit stays app-token only.
   // HQ handoff has its own token (HQ_HANDOFF_TOKEN) and must run before the app-token check. Reached as /api/hq-handoff via a vercel.json rewrite.
+  // HQ_DRAFT_INTAKE=on (off by default) replaces it with the signed, typed draft intake; see src/hq/hqDraftIntake.ts.
   if (req.query.resource === "hq-handoff") {
-    await handleHqHandoff(req, res, getServiceClient);
+    if (hqDraftIntakeSwitchedOn()) await handleHqDraftIntake(req, res, getServiceClient);
+    else await handleHqHandoff(req, res, getServiceClient);
     return;
   }
   const allowAutomation = req.method === "GET" && req.query.resource === "video-status";
@@ -831,8 +834,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // P2 2026-11-15 (ChatGPT): the owner's edit before approving is saved as a new version; the AI's text stays as the earlier one.
       if (action === "edit") {
         const text = typeof (body as { text?: unknown })?.text === "string" ? ((body as { text?: string }).text ?? "").trim() : "";
-        if (!campaignAssetId || text.length < 1 || text.length > 4000) {
-          res.status(400).json({ error: "Body must be { campaignAssetId, action: 'edit', text: 1-4000 characters }" });
+        const badLength = () => res.status(400).json({ error: "Body must be { campaignAssetId, action: 'edit', text: 1-4000 characters (typed HQ drafts: 1-6000) }" });
+        if (!campaignAssetId || text.length < 1 || text.length > HQ_INTAKE_MAX_TEXT) {
+          badLength();
           return;
         }
         const { data: editAsset } = await client.from("campaign_assets").select("id, stage, platform, asset_type, campaigns(status)").eq("id", campaignAssetId).maybeSingle();
@@ -854,11 +858,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             return;
           }
         }
-        const { data: latest } = await client.from("content_versions").select("version, body, metadata").eq("campaign_asset_id", campaignAssetId).order("version", { ascending: false }).limit(1).maybeSingle();
+        // A typed HQ draft may be as long as the intake accepts (6000), and its edit passes the same claim and banned-wording checks.
+        const typedHq = isHqTypedAssetType(ea.asset_type);
+        if (!typedHq && text.length > 4000) {
+          badLength();
+          return;
+        }
+        const { data: latest, error: latestError } = await client.from("content_versions").select("version, body, metadata").eq("campaign_asset_id", campaignAssetId).order("version", { ascending: false }).limit(1).maybeSingle();
+        // Without the latest version we cannot tell which checks apply, so nothing is saved.
+        if (latestError) throw latestError;
         const prev = latest as { version: number; body: string; metadata: Record<string, unknown> | null } | null;
         if (prev && prev.body.trim() === text) {
           res.status(200).json({ campaignAssetId, version: prev.version, unchanged: true, draftingNote: findDraftingNote(text) });
           return;
+        }
+        // A signed-intake HQ draft (typed or X) passes the intake's own text checks again.
+        const intakeType = prev?.metadata?.hqIntake;
+        if (typedHq || intakeType) {
+          const problem = await hqEditProblem(client, !typedHq && intakeType === "x_post", text);
+          if (problem) {
+            res.status(422).json({ error: `Edit not saved: ${problem}.` });
+            return;
+          }
         }
         const nextVersion = (prev?.version ?? 0) + 1;
         // Keep where it came from (so it still shows as an HQ draft) but not HQ's draft id: HQ's dedupe matches its own text, not the owner's.
@@ -867,7 +888,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           campaign_asset_id: campaignAssetId,
           version: nextVersion,
           body: text,
-          metadata: { ...keep, ownerEdited: true, editedFromVersion: prev?.version ?? null },
+          metadata: { ...hqMetadataAfterOwnerEdit(keep), ownerEdited: true, editedFromVersion: prev?.version ?? null },
           created_by: "owner_edit",
         });
         if (insertError) throw insertError;
@@ -1007,7 +1028,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const items = await Promise.all(
         ((rows ?? []) as Array<any>)
-          .filter((r) => !posted.has(r.id))
+          // Typed HQ drafts (video packages, calendars, articles) are not posts waiting to go out.
+          .filter((r) => !posted.has(r.id) && !isHqTypedAssetType(r.asset_type))
           .map(async (r) => {
             const { data: v } = await client.from("content_versions").select("body").eq("campaign_asset_id", r.id).order("version", { ascending: false }).limit(1).maybeSingle();
             const campaign = Array.isArray(r.campaigns) ? r.campaigns[0] : r.campaigns;

@@ -1,0 +1,26 @@
+{
+  "description": "Body A: one X post",
+  "spec": "APPROVAL_PROOF_V1",
+  "producedBy": "HQ real sender (handoff.mjs deliver), throwaway secret",
+  "hqCommitAtGeneration": "fa6dd2ba7dd1bc85cc5264ad4abc658dc18273ac",
+  "secret": "test-only-secret-000000000000000000",
+  "verifyAt": "2026-12-05T20:00:00.000Z",
+  "request": {
+    "method": "POST",
+    "url": "https://growth.example.invalid/api/hq-handoff",
+    "headers": {
+      "Authorization": "Bearer test-only-secret-000000000000000000",
+      "Content-Type": "application/json",
+      "User-Agent": "Mozilla/5.0 (compatible; FillbookHQ/1.0)",
+      "Idempotency-Key": "acb2e2f178ce988f2545b5e9450b49f54908e6c425af4e1d53c36555eee6e39d",
+      "X-HQ-Timestamp": "2026-12-05T20:00:00.000Z",
+      "X-HQ-Signature": "fcbc1d2760098b4fc7a66c2af8b27d061e6a8adf6a8910e6ae46cefdd787de1d"
+    },
+    "body": "{\"hqDraftId\":\"hq-41\",\"role\":\"social\",\"platform\":\"x\",\"contentType\":\"x_post\",\"text\":\"Export your trades from your platform, then import them into Fillbook.\",\"imageBrief\":\"the Fillbook import screen with a CSV file dropped in, SAMPLE DATA\",\"compliance\":{\"verdict\":\"PASS\",\"revisionCount\":0},\"desk\":{\"decision\":\"ready\",\"reason\":\"review PASS, claim filter clean\"},\"approval\":{\"v\":1,\"attestation\":\"hq\",\"payloadSha256\":\"cf9bf5ab48a772eb3172067a27b9b9a1dbe8f4e6bee7cbc16c104b38f50e67ee\",\"seats\":[{\"seat\":\"claude\",\"verdict\":\"APPROVE\",\"reviewerId\":\"53cedad36fc9e751\",\"taskId\":\"ec294c770070992f\",\"decidedAt\":\"2026-12-05T19:51:00.000Z\",\"signature\":\"7e7693158f183b47fb1c35b0adcd2cdfd855a8227fccaf4795d273f92842b966\"},{\"seat\":\"openai\",\"verdict\":\"APPROVE\",\"reviewerId\":\"496922e5245b8b52\",\"taskId\":\"ec294c770070992f\",\"decidedAt\":\"2026-12-05T19:41:00.000Z\",\"signature\":\"bf6fa595e13b3365ef488f7fd9b91b8a9628d2b0ae869c40977464186993c340\"},{\"seat\":\"gemini\",\"verdict\":\"APPROVE\",\"reviewerId\":\"9c94d1fb7d58474d\",\"taskId\":\"ec294c770070992f\",\"decidedAt\":\"2026-12-05T19:46:00.000Z\",\"signature\":\"325a0a890b96efbf5c74c07979930418108964767d6510fcee2723d18baa4bcb\"}],\"issuedAt\":\"2026-12-05T20:00:00.000Z\",\"expiresAt\":\"2026-12-06T19:30:00.000Z\",\"nonce\":\"96a555e5281cf72932dc25a2a990530c\"}}"
+  },
+  "expected": {
+    "bodyChars": 1257,
+    "bodyUtf8Bytes": 1257,
+    "payloadWithoutApproval": "{\"hqDraftId\":\"hq-41\",\"role\":\"social\",\"platform\":\"x\",\"contentType\":\"x_post\",\"text\":\"Export your trades from your platform, then import them into Fillbook.\",\"imageBrief\":\"the Fillbook import screen with a CSV file dropped in, SAMPLE DATA\",\"compliance\":{\"verdict\":\"PASS\",\"revisionCount\":0},\"desk\":{\"decision\":\"ready\",\"reason\":\"review PASS, claim filter clean\"}}"
+  }
+}
