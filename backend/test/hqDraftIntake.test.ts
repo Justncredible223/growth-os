@@ -6,11 +6,15 @@ import {
   hqDraftIntakeSwitchedOn,
   hqIntakeSecrets,
   isHqTypedAssetType,
-  type ApprovalProofCheck,
+  HQ_INTAKE_PENDING_LEASE_MS,
   type HqIntakeOptions,
 } from "../src/hq/hqDraftIntake.js";
+import { hqLegacyHandoffRefused } from "../src/hq/hqHandoff.js";
 import approvalsHandler from "../api/approvals.js";
 import { reconcileVideoRenders } from "../src/video/videoRenderReconciliation.js";
+
+const route = vi.hoisted(() => ({ client: null as any }));
+vi.mock("../src/lib/supabaseClient.js", () => ({ getServiceClient: () => route.client }));
 
 /** Throwaway values: never a real secret. */
 const SECRET = "s".repeat(40);
@@ -20,7 +24,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const at = (ms: number) => new Date(NOW.getTime() + ms);
 const sha = (v: string) => createHash("sha256").update(v).digest("hex");
 
-/** Requests produced by HQ's own sender (fillbook handoff.mjs and growth-envelope.mjs) with the throwaway secret above at NOW. */
+/** Requests produced by HQ's sender BEFORE approval proof v1 (fillbook handoff.mjs and growth-envelope.mjs), throwaway secret above, at NOW. */
 const HQ_VECTORS = [
   {
     payload:
@@ -63,7 +67,7 @@ function memoryDb() {
         if (op === "insert") {
           if (table === "hq_intake_receipts") {
             const clash = rows(table).some(
-              (r) => r.idempotency_key === payload.idempotency_key || r.content_key === payload.content_key || (r.intake_type === payload.intake_type && r.hq_draft_id === payload.hq_draft_id),
+              (r) => r.idempotency_key === payload.idempotency_key || r.nonce === payload.nonce || r.content_key === payload.content_key || (r.intake_type === payload.intake_type && r.hq_draft_id === payload.hq_draft_id),
             );
             if (clash) return { data: null, error: { message: "duplicate key", code: "23505" } };
           }
@@ -109,6 +113,10 @@ function memoryDb() {
         },
         gt(column: string, v: string) {
           tests.push((r) => r[column] > v);
+          return q;
+        },
+        lt(column: string, v: string) {
+          tests.push((r) => r[column] < v);
           return q;
         },
         gte(column: string, v: string) {
@@ -161,21 +169,59 @@ function response() {
   return { res, out };
 }
 
-/** Stands in for a real proof check: approves exactly the listed payloads. Production has none (noApprovalProof). */
-const approvesAll: ApprovalProofCheck = () => null;
-const approvesOnly = (...payloads: string[]): ApprovalProofCheck => (raw) => (payloads.includes(raw) ? null : "not approved");
-
 let db = memoryDb();
 
-async function call(raw: string, options: HqIntakeOptions & { headers?: Record<string, string>; method?: string; secret?: string; production?: boolean } = {}) {
+async function call(raw: string, options: HqIntakeOptions & { headers?: Record<string, string>; method?: string; secret?: string } = {}) {
   const now = options.now ?? NOW;
   const headers = options.headers ?? sign(raw, options.secret ?? SECRET, now);
   const { res, out } = response();
   // As Vercel delivers it: parsed.
   const req: any = { method: options.method ?? "POST", headers, query: {}, body: JSON.parse(raw) };
-  await handleHqDraftIntake(req, res, () => db.client, options.production ? { now } : { now, approvalProblem: options.approvalProblem ?? approvesAll });
+  await handleHqDraftIntake(req, res, () => db.client, { now });
   return out;
 }
+
+let nonces = 0;
+
+interface ProofOptions {
+  when?: Date;
+  secret?: string;
+  nonce?: string;
+  decidedAt?: string[];
+  issuedAt?: string;
+  expiresAt?: string;
+  verdicts?: string[];
+  reviewers?: string[];
+  taskId?: string;
+  seats?: string[];
+}
+
+/** Written from APPROVAL_PROOF_V1.md alone, not from the receiver's code. */
+function proof(payload: string, o: ProofOptions = {}) {
+  const when = (o.when ?? NOW).getTime();
+  const iso = (ms: number) => new Date(when + ms).toISOString();
+  const payloadSha256 = sha(payload);
+  const nonce = o.nonce ?? (++nonces).toString(16).padStart(32, "0");
+  const issuedAt = o.issuedAt ?? iso(-60_000);
+  const expiresAt = o.expiresAt ?? iso(20 * 3600_000);
+  const seats = (o.seats ?? ["claude", "openai", "gemini"]).map((seat, i) => {
+    const verdict = o.verdicts?.[i] ?? "APPROVE";
+    const reviewerId = o.reviewers?.[i] ?? `reviewer-${i}-0123456789`;
+    const taskId = o.taskId ?? `task:${i}.a_b-c`;
+    const decidedAt = o.decidedAt?.[i] ?? iso(-3600_000);
+    const signed = `fillbook-approval-v1\n${seat}\n${verdict}\n${reviewerId}\n${taskId}\n${decidedAt}\n${payloadSha256}\n${nonce}\n${expiresAt}`;
+    return { seat, verdict, reviewerId, taskId, decidedAt, signature: createHmac("sha256", o.secret ?? SECRET).update(signed).digest("hex") };
+  });
+  return { v: 1, attestation: "hq", payloadSha256, seats, issuedAt, expiresAt, nonce };
+}
+
+/** The wire body: the unsigned body with "approval" appended last. */
+const approved = (payload: string, o: ProofOptions = {}) => JSON.stringify({ ...JSON.parse(payload), approval: proof(payload, o) });
+const tamper = (raw: string, change: (body: any) => void) => {
+  const body = JSON.parse(raw);
+  change(body);
+  return JSON.stringify(body);
+};
 
 const TOPICS = [
   "Export your trades from your platform, then import them into Fillbook.",
@@ -192,7 +238,7 @@ const TOPICS = [
   "Pick a single mistake to watch next week and ignore the others.",
 ];
 
-const xBody = (n: number, extra: Record<string, unknown> = {}) =>
+const xPayload = (n: number, extra: Record<string, unknown> = {}) =>
   JSON.stringify({
     hqDraftId: `hq-${n}`,
     role: "social",
@@ -205,16 +251,20 @@ const xBody = (n: number, extra: Record<string, unknown> = {}) =>
     ...extra,
   });
 
-const envelope = (n: number, type = "video_package", body = `${TOPICS[n % TOPICS.length]} Script number ${n}.`, extra: Record<string, unknown> = {}) =>
+const envelopePayload = (n: number, type = "video_package", body = `${TOPICS[n % TOPICS.length]} Script number ${n}.`, extra: Record<string, unknown> = {}) =>
   JSON.stringify({ version: 1, type, hqDraftId: `hq-${n}`, createdAt: NOW.toISOString(), body, contentSha256: sha(body), ...extra });
+
+const xBody = (n: number, extra: Record<string, unknown> = {}, o: ProofOptions = {}) => approved(xPayload(n, extra), o);
+const envelope = (n: number, type?: string, body?: string, extra: Record<string, unknown> = {}, o: ProofOptions = {}) => approved(envelopePayload(n, type, body, extra), o);
 
 const assets = () => db.rows("campaign_assets");
 
 beforeEach(() => {
   db = memoryDb();
-  for (const name of ["APP_API_TOKEN", "APP_API_TOKEN_PREVIOUS", "APP_API_TOKEN_AUTOMATION", "CRON_SECRET", "FILLBOOK_WEBHOOK_SECRET", "SUPABASE_SERVICE_ROLE_KEY", "HQ_HANDOFF", "HQ_HANDOFF_TOKEN_NEXT"]) vi.stubEnv(name, "");
+  route.client = db.client;
+  for (const name of ["HQ_HANDOFF_TOKEN", "HQ_EXPORT_SECRET_NEXT", "HQ_LEGACY_HANDOFF", "APP_API_TOKEN", "APP_API_TOKEN_PREVIOUS", "APP_API_TOKEN_AUTOMATION", "CRON_SECRET", "FILLBOOK_WEBHOOK_SECRET", "SUPABASE_SERVICE_ROLE_KEY", "HQ_HANDOFF", "HQ_HANDOFF_TOKEN_NEXT"]) vi.stubEnv(name, "");
   vi.stubEnv("HQ_DRAFT_INTAKE", "on");
-  vi.stubEnv("HQ_HANDOFF_TOKEN", SECRET);
+  vi.stubEnv("HQ_EXPORT_SECRET", SECRET);
 });
 
 afterEach(() => {
@@ -223,6 +273,12 @@ afterEach(() => {
 });
 
 describe("hq draft intake: the switch", () => {
+  const legacyRoute = async (body: string, token = SECRET) => {
+    const { res, out } = response();
+    await approvalsHandler({ method: "POST", query: { resource: "hq-handoff" }, headers: { authorization: `Bearer ${token}` }, body: JSON.parse(body) } as any, res);
+    return out;
+  };
+
   it("is off unless HQ_DRAFT_INTAKE is exactly on", () => {
     for (const v of [undefined, "", "true", "1", "ON", " on"]) expect(hqDraftIntakeSwitchedOn({ HQ_DRAFT_INTAKE: v })).toBe(false);
     expect(hqDraftIntakeSwitchedOn({ HQ_DRAFT_INTAKE: "on" })).toBe(true);
@@ -230,47 +286,65 @@ describe("hq draft intake: the switch", () => {
 
   it("leaves the older handoff on the route when off, which refuses a typed envelope", async () => {
     vi.stubEnv("HQ_DRAFT_INTAKE", "");
-    const { res, out } = response();
-    await approvalsHandler({ method: "POST", query: { resource: "hq-handoff" }, headers: { authorization: `Bearer ${SECRET}` }, body: JSON.parse(envelope(1)) } as any, res);
+    vi.stubEnv("HQ_HANDOFF_TOKEN", SECRET);
+    const out = await legacyRoute(envelopePayload(1));
     expect(out.status).toBe(400);
     expect(out.body.error).toMatch(/hqDraftId|role/);
   });
 
-  it("refuses the older unsigned request on the route when on", async () => {
-    const { res, out } = response();
-    await approvalsHandler({ method: "POST", query: { resource: "hq-handoff" }, headers: { authorization: `Bearer ${SECRET}` }, body: JSON.parse(xBody(1)) } as any, res);
-    expect(out).toEqual({ status: 401, body: { error: "bad signature" } });
+  it("refuses the older unsigned request on the route when on, with either token", async () => {
+    vi.stubEnv("HQ_HANDOFF_TOKEN", "o".repeat(40));
+    expect(await legacyRoute(xPayload(1), "o".repeat(40))).toEqual({ status: 401, body: { error: "Unauthorized" } });
+    expect(await legacyRoute(xPayload(1))).toEqual({ status: 401, body: { error: "bad signature" } });
+    expect(db.touched.size).toBe(0);
+  });
+
+  it("refuses the bearer-only handoff with HQ_LEGACY_HANDOFF=refuse, while the new intake is off or on", async () => {
+    for (const v of [undefined, "", "allow"]) expect(hqLegacyHandoffRefused({ HQ_LEGACY_HANDOFF: v })).toBe(false);
+    for (const v of ["refuse", "Refuse", "off", "true", "allow "]) expect(hqLegacyHandoffRefused({ HQ_LEGACY_HANDOFF: v })).toBe(true);
+    vi.stubEnv("HQ_HANDOFF_TOKEN", "o".repeat(40));
+    vi.stubEnv("HQ_DRAFT_INTAKE", "");
+    expect((await legacyRoute(xPayload(1), "o".repeat(40))).status).toBe(201); // default: unchanged
+    db = memoryDb();
+    route.client = db.client;
+    vi.stubEnv("HQ_LEGACY_HANDOFF", "refuse");
+    expect(await legacyRoute(xPayload(2), "o".repeat(40))).toEqual({ status: 404, body: { error: "Not found" } });
+    expect(db.touched.size).toBe(0);
+    vi.stubEnv("HQ_DRAFT_INTAKE", "on");
+    expect((await call(xBody(2))).status).toBe(201);
   });
 
   it("answers 404 without a usable secret, when killed, or when switched off", async () => {
     for (const [name, v] of [
-      ["HQ_HANDOFF_TOKEN", ""],
-      ["HQ_HANDOFF_TOKEN", "k".repeat(31)],
+      ["HQ_EXPORT_SECRET", ""],
+      ["HQ_EXPORT_SECRET", "k".repeat(31)],
       ["HQ_HANDOFF", "off"],
       ["HQ_DRAFT_INTAKE", ""],
       ["APP_API_TOKEN", SECRET], // the secret must belong to this channel only
       ["CRON_SECRET", SECRET],
+      ["HQ_HANDOFF_TOKEN", SECRET], // an older HQ release holds that one
     ] as const) {
+      for (const reset of ["HQ_HANDOFF", "APP_API_TOKEN", "CRON_SECRET", "HQ_HANDOFF_TOKEN"]) vi.stubEnv(reset, "");
       vi.stubEnv("HQ_DRAFT_INTAKE", "on");
-      vi.stubEnv("HQ_HANDOFF_TOKEN", SECRET);
-      vi.stubEnv("HQ_HANDOFF", "");
-      vi.stubEnv("APP_API_TOKEN", "");
-      vi.stubEnv("CRON_SECRET", "");
+      vi.stubEnv("HQ_EXPORT_SECRET", SECRET);
       vi.stubEnv(name, v);
       expect((await call(envelope(1))).status, name).toBe(404);
     }
+    vi.stubEnv("HQ_HANDOFF_TOKEN", SECRET);
+    vi.stubEnv("HQ_EXPORT_SECRET", "");
+    expect((await call(envelope(1))).status).toBe(404); // the older token never opens the signed intake
     expect(assets()).toHaveLength(0);
   });
 });
 
 describe("hq draft intake: authentication, replay and revocation", () => {
-  it("accepts HQ's own bytes and signature exactly", async () => {
+  it("authenticates HQ's own bytes exactly, and refuses them without an approval", async () => {
     for (const v of HQ_VECTORS) {
       expect(exactBody(JSON.parse(v.payload))).toBe(v.payload);
       const headers = { authorization: `Bearer ${SECRET}`, "idempotency-key": v.key, "x-hq-timestamp": NOW.toISOString(), "x-hq-signature": v.signature };
-      expect((await call(v.payload, { headers, approvalProblem: approvesOnly(v.payload) })).status).toBe(201);
+      expect(await call(v.payload, { headers })).toEqual({ status: 422, body: { error: "approval proof refused: there is none" } });
     }
-    expect(assets().map((a) => a.asset_type)).toEqual(["x_feed_post", "hq_article"]);
+    expect(db.touched.size).toBe(0);
   });
 
   it("refuses a wrong or missing secret, a bad signature, a bad time and a wrong key, storing nothing", async () => {
@@ -303,10 +377,15 @@ describe("hq draft intake: authentication, replay and revocation", () => {
   it("answers a known key with the same asset and creates nothing", async () => {
     const raw = envelope(1);
     const first = await call(raw);
+    // The same approval nonce under any other request is a replay conflict.
+    const nonce = JSON.parse(raw).approval.nonce;
+    for (const other of [envelope(2, "article", undefined, {}, { nonce }), approved(envelopePayload(1), { nonce, taskId: "again" })]) {
+      expect((await call(other)).status).toBe(409);
+    }
     expect(first).toEqual({ status: 201, body: { assetId: assets()[0]!.id } });
     const again = { status: 200, body: { assetId: first.body.assetId, duplicate: true } };
     expect(await call(raw)).toEqual(again); // the very same request replayed
-    expect(await call(raw, { now: at(DAY) })).toEqual(again); // a later, freshly signed attempt
+    expect(await call(raw, { now: at(3 * DAY) })).toEqual(again); // a later, freshly signed attempt, even after the approvals expired
     expect((await call(raw, { headers: sign(raw), now: at(6 * 60000) })).status).toBe(401); // the old request replayed late
     expect(assets()).toHaveLength(1);
     expect(db.rows("hq_intake_receipts")).toHaveLength(1);
@@ -320,17 +399,21 @@ describe("hq draft intake: authentication, replay and revocation", () => {
   });
 
   it("revokes by removing the secret, and rotates by accepting the new one first", async () => {
-    vi.stubEnv("HQ_HANDOFF_TOKEN_NEXT", NEXT);
+    vi.stubEnv("HQ_EXPORT_SECRET_NEXT", NEXT);
     expect(hqIntakeSecrets()).toEqual([SECRET, NEXT]);
-    expect((await call(envelope(1))).status).toBe(201);
-    expect((await call(envelope(2), { secret: NEXT })).status).toBe(201);
-    vi.stubEnv("HQ_HANDOFF_TOKEN", NEXT);
-    vi.stubEnv("HQ_HANDOFF_TOKEN_NEXT", "");
+    const first = envelope(1);
+    expect((await call(first)).status).toBe(201);
+    expect((await call(envelope(2, undefined, undefined, {}, { secret: NEXT }), { secret: NEXT })).status).toBe(201);
+    // A proof made before HQ switched, sent after: the seats still verify with an accepted secret.
+    expect((await call(envelope(5, "article"), { secret: NEXT })).status).toBe(201);
+    vi.stubEnv("HQ_EXPORT_SECRET", NEXT);
+    vi.stubEnv("HQ_EXPORT_SECRET_NEXT", "");
     expect((await call(envelope(3))).status).toBe(401);
-    expect((await call(envelope(1))).status).toBe(401); // not even a known key
-    vi.stubEnv("HQ_HANDOFF_TOKEN", "");
+    expect((await call(first)).status).toBe(401); // not even a known key
+    expect((await call(envelope(4), { secret: NEXT })).status).toBe(422); // seats signed with the revoked secret
+    vi.stubEnv("HQ_EXPORT_SECRET", "");
     expect((await call(envelope(3), { secret: NEXT })).status).toBe(404);
-    expect(assets()).toHaveLength(2);
+    expect(assets()).toHaveLength(3);
   });
 
   it("never echoes or logs the secret, and refuses a body that carries it", async () => {
@@ -347,19 +430,72 @@ describe("hq draft intake: authentication, replay and revocation", () => {
 });
 
 describe("hq draft intake: approval, claims and shape", () => {
-  it("accepts nothing in production, because the contract carries no proof of the three approvals", async () => {
-    for (const raw of [xBody(1), envelope(2), envelope(3, "article"), envelope(4, "content_calendar")]) {
-      const out = await call(raw, { production: true });
-      expect(out.status).toBe(422);
-      expect(out.body.error).toMatch(/Claude, ChatGPT and Gemini/);
-    }
+  it("stores a properly approved draft and keeps what HQ attested, without signatures", async () => {
+    const raw = xBody(1);
+    expect((await call(raw)).status).toBe(201);
+    const sent = JSON.parse(raw).approval;
+    const receipt = db.rows("hq_intake_receipts")[0]!;
+    expect([receipt.nonce, receipt.payload_sha256, receipt.status]).toEqual([sent.nonce, sent.payloadSha256, "stored"]);
+    expect(db.rows("content_versions")[0]!.metadata.hqAttestation.attestation).toBe("hq");
+    expect(JSON.stringify([receipt, db.rows("content_versions")])).not.toContain(sent.seats[0].signature);
+  });
+
+  const base = xPayload(1);
+  const hour = 3600_000;
+  const t = (ms: number) => at(ms).toISOString();
+  it.each([
+    ["no approval", base],
+    ["approval that is not an object", JSON.stringify({ ...JSON.parse(base), approval: null })],
+    ["approval before another field", JSON.stringify({ approval: proof(base), ...JSON.parse(base) })],
+    ["a payload changed after approval", tamper(approved(base), (b) => (b.desk.reason = "other"))],
+    ["a payload re-hashed but not re-signed", tamper(approved(base), (b) => ((b.desk.reason = "other"), (b.approval.payloadSha256 = sha(xPayload(1, { desk: { decision: "ready", reason: "other" } })))))],
+    ["an unknown approval field", tamper(approved(base), (b) => (b.approval.note = "x"))],
+    ["an unknown seat field", tamper(approved(base), (b) => (b.approval.seats[0].note = "x"))],
+    ["a wrong version", tamper(approved(base), (b) => (b.approval.v = 2))],
+    ["a claim of independent proof", tamper(approved(base), (b) => (b.approval.attestation = "model"))],
+    ["two seats", approved(base, { seats: ["claude", "openai"] })],
+    ["a fourth seat", approved(base, { seats: ["claude", "openai", "gemini", "claude"] })],
+    ["the seats out of order", approved(base, { seats: ["openai", "claude", "gemini"] })],
+    ["one seat three times", approved(base, { seats: ["claude", "claude", "claude"] })],
+    ["a seat that held", approved(base, { verdicts: ["APPROVE", "HOLD", "APPROVE"] })],
+    ["a lowercase verdict", approved(base, { verdicts: ["approve"] })],
+    ["a shared reviewer id", approved(base, { reviewers: ["reviewer-same", "reviewer-same", "reviewer-3333"] })],
+    ["a short reviewer id", approved(base, { reviewers: ["short"] })],
+    ["a long reviewer id", approved(base, { reviewers: ["r".repeat(65)] })],
+    ["a bad task id", approved(base, { taskId: "has space" })],
+    ["a bad nonce", approved(base, { nonce: "A".repeat(32) })],
+    ["an expired approval", approved(base, { decidedAt: [t(-5 * hour), t(-5 * hour), t(-5 * hour)], issuedAt: t(-4 * hour), expiresAt: t(-1) })],
+    ["a life over 24 hours", approved(base, { decidedAt: [t(-2 * hour), t(-hour), t(-hour)], expiresAt: t(22 * hour + 1) })],
+    ["a decision in the future", approved(base, { decidedAt: [t(5 * 60_000 + 1)], issuedAt: t(6 * 60_000) })],
+    ["an issue time in the future", approved(base, { issuedAt: t(5 * 60_000 + 1) })],
+    ["issued before the last decision", approved(base, { decidedAt: [t(-hour), t(-hour), t(-1000)], issuedAt: t(-2000) })],
+    ["an expiry not after issue", approved(base, { issuedAt: t(60_000), expiresAt: t(60_000) })],
+    ["a time without Z", approved(base, { issuedAt: "2026-12-06T09:59:00+00:00" })],
+    ["signatures made with another secret", approved(base, { secret: "w".repeat(40) })],
+    ["an expiry extended after signing", tamper(approved(base), (b) => (b.approval.expiresAt = t(21 * hour)))],
+    ["a nonce swapped after signing", tamper(approved(base), (b) => (b.approval.nonce = "f".repeat(32)))],
+    ["a seat signature moved to another seat", tamper(approved(base), (b) => (b.approval.seats[2].signature = b.approval.seats[0].signature))],
+  ])("refuses %s", async (_name, raw) => {
+    expect((await call(raw)).status).toBe(422);
     expect(db.touched.size).toBe(0);
   });
 
-  it("holds a payload that differs by anything from the approved one", async () => {
-    const approvalProblem = approvesOnly(xBody(1));
-    expect((await call(xBody(1, { desk: { decision: "ready", reason: "other" } }), { approvalProblem })).status).toBe(422);
-    expect((await call(xBody(1), { approvalProblem })).status).toBe(201);
+  it("accepts the exact time limits", async () => {
+    const raw = xBody(1, {}, { decidedAt: [t(-2 * hour), t(5 * 60_000), t(-hour)], issuedAt: t(5 * 60_000), expiresAt: t(22 * hour) });
+    expect((await call(raw)).status).toBe(201);
+    expect((await call(xBody(2, {}, { expiresAt: t(0) }))).status).toBe(201);
+  });
+
+  it("takes a request of 6000 characters, approval proof included, and no more", async () => {
+    const text = (n: number) => "Review the closed trades. ".repeat(300).slice(0, n);
+    const sized = (size: number) => {
+      const spare = envelope(1, "article", text(3000), {}, { nonce: "e".repeat(32) }).length - 3000;
+      return envelope(1, "article", text(size - spare), {}, { nonce: "e".repeat(32) });
+    };
+    expect(sized(6001)).toHaveLength(6001);
+    expect((await call(sized(6001))).status).toBe(413);
+    expect(db.touched.size).toBe(0);
+    expect((await call(sized(6000))).status).toBe(201);
   });
 
   it.each([
@@ -370,7 +506,6 @@ describe("hq draft intake: approval, claims and shape", () => {
     ["a wrong version", envelope(1, "article", undefined, { version: 2 })],
     ["a wrong content hash", envelope(1, "article", undefined, { contentSha256: sha("other") })],
     ["a short body", envelope(1, "article", "too short")],
-    ["a long body", envelope(1, "article", "a".repeat(20001))],
     ["a free draft id", envelope(1, "article", undefined, { hqDraftId: "draft-1" })],
     ["a missing image brief", xBody(1, { imageBrief: undefined })],
     ["an extra compliance field", xBody(1, { compliance: { verdict: "PASS", revisionCount: 0, by: "x" } })],
@@ -445,19 +580,35 @@ describe("hq draft intake: duplicates and caps", () => {
     expect((await call(xBody(2))).status).toBe(201);
     expect((await call(xBody(3))).status).toBe(429);
     expect(db.rows("hq_intake_receipts")).toHaveLength(2); // a refused request keeps no receipt
-    expect((await call(xBody(3), { now: at(7 * DAY) })).status).toBe(201);
+    expect((await call(xBody(3, {}, { when: at(7 * DAY) }), { now: at(7 * DAY) })).status).toBe(201);
   });
 
   it("takes at most 2 video packages in any 7 days, and other types do not use those places", async () => {
     for (const raw of [envelope(1), envelope(2), envelope(3, "article")]) expect((await call(raw)).status).toBe(201);
     expect((await call(envelope(4))).status).toBe(429);
-    expect((await call(envelope(4), { now: at(7 * DAY) })).status).toBe(201);
+    expect((await call(envelope(4, undefined, undefined, {}, { when: at(7 * DAY) }), { now: at(7 * DAY) })).status).toBe(201);
   });
 
   it("never exceeds a weekly cap when requests arrive at once", async () => {
     const results = await Promise.all([1, 2, 3, 4, 5].map((n) => call(envelope(n))));
     expect(results.filter((r) => r.status === 201).length).toBeLessThanOrEqual(2);
     expect(assets().length).toBeLessThanOrEqual(2);
+  });
+
+  it("never takes two near-copy X posts that arrive at once", async () => {
+    const text = TOPICS[1]!;
+    const both = await Promise.all([call(xBody(1, { text })), call(xBody(2, { text: `${text} Today.` }))]);
+    expect(both.filter((r) => r.status === 201).length).toBeLessThanOrEqual(1);
+    expect(assets().length).toBeLessThanOrEqual(1);
+    // Whatever was held back left no receipt, and a retry is refused as a copy or accepted once.
+    expect(db.rows("hq_intake_receipts")).toHaveLength(assets().length);
+  });
+
+  it("holds an X post while a near-copy is still being received", async () => {
+    db.rows("hq_intake_receipts").push({ idempotency_key: "other", nonce: "n", content_key: "c", intake_type: "x_post", hq_draft_id: "hq-77", status: "pending", x_text: `${TOPICS[1]} Today.`, campaign_id: "c-77", created_at: NOW.toISOString() });
+    expect((await call(xBody(1))).status).toBe(503);
+    expect(assets()).toHaveLength(0);
+    expect(db.rows("hq_intake_receipts")).toHaveLength(1);
   });
 
   it("limits all types together to 10 in 10 minutes", async () => {
@@ -467,7 +618,7 @@ describe("hq draft intake: duplicates and caps", () => {
 });
 
 describe("hq draft intake: fails closed", () => {
-  it.each(["hq_intake_receipts.select", "hq_intake_receipts.insert", "brand_rules.select", "content_versions.select", "campaign_assets.select", "x_own_posts.select"])(
+  it.each(["hq_intake_receipts.select", "hq_intake_receipts.insert", "brand_rules.select", "content_versions.select", "campaign_assets.select", "x_own_posts.select", "campaigns.insert", "campaign_assets.insert"])(
     "creates nothing when %s fails",
     async (broken) => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -487,12 +638,96 @@ describe("hq draft intake: fails closed", () => {
     expect((await call(envelope(1))).status).toBe(201);
   });
 
-  it("keeps the receipt when a half-built draft cannot be retired, so a retry creates nothing", async () => {
+  const later = at(HQ_INTAKE_PENDING_LEASE_MS + 1);
+  const visible = () => assets().filter((a) => db.rows("campaigns").find((c) => c.id === a.campaign_id)?.status === "in_review");
+
+  it("settles a half-built draft that could not be retired, after the lease, with one visible draft", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     db.fail.add("campaigns.update");
-    expect((await call(envelope(1))).status).toBe(503);
+    const raw = envelope(1);
+    expect((await call(raw)).status).toBe(503);
     db.fail.clear();
-    expect((await call(envelope(1))).status).toBe(409);
+    expect((await call(raw)).status).toBe(503); // within the lease: nothing is touched
     expect(assets()).toHaveLength(1);
+    expect((await call(raw, { now: later })).status).toBe(201);
+    expect(visible()).toHaveLength(1);
+    expect(db.rows("campaigns").map((c) => c.status)).toEqual(["retired", "in_review"]);
+    expect(db.rows("hq_intake_receipts").map((r) => r.status)).toEqual(["stored"]);
+  });
+
+  it("marks a finished draft stored when only the receipt write was lost, and never makes a second", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    db.fail.add("hq_intake_receipts.update");
+    const raw = envelope(1);
+    expect((await call(raw)).status).toBe(503);
+    db.fail.clear();
+    expect((await call(raw)).status).toBe(503);
+    expect(await call(raw, { now: later })).toEqual({ status: 200, body: { assetId: assets()[0]!.id, duplicate: true } });
+    expect(assets()).toHaveLength(1);
+    expect(visible()).toHaveLength(1);
+  });
+
+  const stale = (campaign: Row | null) => {
+    db.rows("hq_intake_receipts").push({ idempotency_key: "dead", nonce: "n", content_key: "c", intake_type: "article", hq_draft_id: "hq-1", status: "pending", campaign_id: "c-dead", campaign_asset_id: "a-dead", created_at: NOW.toISOString() });
+    if (campaign) db.rows("campaigns").push({ id: "c-dead", ...campaign });
+  };
+
+  it.each([
+    ["nothing was written", null],
+    ["the campaign was left half built", { status: "draft" }],
+    ["our own retirement was left unsettled", { status: "retired" }],
+  ])("frees an HQ draft number after the lease when %s", async (_name, campaign) => {
+    stale(campaign);
+    expect((await call(envelope(1, "article"))).status).toBe(503);
+    const raw = envelope(1, "article", undefined, {}, { when: later });
+    expect((await call(raw, { now: later })).status).toBe(201);
+    expect(db.rows("campaigns").find((c) => c.id === "c-dead")?.status).toBe(campaign ? "retired" : undefined);
+    expect(db.rows("hq_intake_receipts")).toHaveLength(1);
+  });
+
+  it.each([
+    ["is waiting in Approvals", { status: "in_review" }],
+    ["was approved", { status: "approved", decided_at: NOW.toISOString() }],
+    ["was rejected by the owner", { status: "retired", decided_at: NOW.toISOString() }],
+  ])("keeps the receipt after the lease when the draft %s", async (_name, campaign) => {
+    stale(campaign);
+    expect((await call(envelope(1, "article", undefined, {}, { when: later }), { now: later })).status).toBe(409);
+    expect(db.rows("hq_intake_receipts").map((r) => r.status)).toEqual(["stored"]);
+    expect(db.rows("campaigns")[0]!.status).toBe(campaign.status);
+  });
+
+  it("accepts nothing when a dead attempt cannot be settled", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    stale({ status: "draft" });
+    db.fail.add("campaigns.update");
+    expect((await call(envelope(2, "article", undefined, {}, { when: later }), { now: later })).status).toBe(503);
+    expect(db.rows("hq_intake_receipts")).toHaveLength(1);
+    expect(assets()).toHaveLength(0);
+  });
+});
+
+describe("hq draft intake: the owner's edit of an HQ draft", () => {
+  const edit = async (campaignAssetId: string, text: string) => {
+    vi.stubEnv("APP_API_TOKEN", "app-token-for-tests");
+    const { res, out } = response();
+    await approvalsHandler({ method: "POST", query: {}, headers: { authorization: "Bearer app-token-for-tests" }, body: { campaignAssetId, action: "edit", text } } as any, res);
+    return out;
+  };
+
+  it("saves a long typed edit and rechecks claims and banned wording", async () => {
+    await call(envelope(1, "article"));
+    const id = assets()[0]!.id;
+    expect((await edit(id, "This journal is guaranteed to help every futures trader improve.")).status).toBe(422);
+    expect((await edit(id, "Close the video by asking viewers to sign up today.")).status).toBe(422);
+    expect((await edit(id, "Review the closed trades. ".repeat(231))).status).toBe(400); // over 6000
+    expect(db.rows("content_versions")).toHaveLength(1);
+    expect((await edit(id, "Review the closed trades. ".repeat(200))).status).toBe(200); // over 4000
+    expect(db.rows("content_versions")).toHaveLength(2);
+  });
+
+  it("keeps the 4000 limit for every other draft", async () => {
+    await call(xBody(1));
+    expect((await edit(assets()[0]!.id, "a ".repeat(2001))).status).toBe(400);
+    expect(db.rows("content_versions")).toHaveLength(1);
   });
 });

@@ -14,6 +14,8 @@ import { REPEAT_OVERLAP, wordOverlap } from "../content/xPostReceipt.js";
  * list, where the owner posts it by hand exactly like Today's X Post. Rules, all enforced here and tested:
  *  - OFF unless HQ_HANDOFF_TOKEN is set (and at least 32 characters) and HQ_HANDOFF is not "off". When off the route answers 404,
  *    which HQ's client treats as "stop and retry later".
+ *  - HQ_LEGACY_HANDOFF=refuse switches off THIS bearer-only handoff alone (404), leaving the signed intake (hqDraftIntake.ts) as it is,
+ *    so an older HQ release cannot push drafts that carry no approval proof.
  *  - The token is compared in constant time. Nothing is ever posted, followed, liked or sent: the draft only lands in Approvals.
  *  - HQ's own verdict and desk decision are stored as information for the owner, never as authorization.
  *  - Text with a link, an unverified claim, a false giveaway claim or an em dash is refused (the same guards our own drafts use).
@@ -38,9 +40,14 @@ export interface HqHandoffDraft {
 
 export type HqHandoffValidation = { ok: true; draft: HqHandoffDraft } | { ok: false; status: number; error: string };
 
+/** Unset, empty or "allow" keeps the bearer-only handoff. Any other value refuses it, so a mistyped "refuse" fails closed. */
+export function hqLegacyHandoffRefused(env: Record<string, string | undefined> = process.env): boolean {
+  return !["", "allow"].includes(env.HQ_LEGACY_HANDOFF ?? "");
+}
+
 export function hqHandoffEnabled(env: Record<string, string | undefined> = process.env): boolean {
   const token = env.HQ_HANDOFF_TOKEN ?? "";
-  return token.length >= HQ_HANDOFF_MIN_TOKEN_LENGTH && env.HQ_HANDOFF !== "off";
+  return token.length >= HQ_HANDOFF_MIN_TOKEN_LENGTH && env.HQ_HANDOFF !== "off" && !hqLegacyHandoffRefused(env);
 }
 
 /** Constant-time check of the `Authorization: Bearer <token>` header against HQ_HANDOFF_TOKEN. */

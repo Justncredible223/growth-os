@@ -72,7 +72,7 @@ import { listResearchRecords } from "../src/research/researchHandlers.js";
 import { PostingActionError, isMissingPostingTables, isPostingPlatform, loadPostingPlan, loadResults, recordManualStats, recordVideoPost, removeVideoPost } from "../src/posting/postingRepository.js";
 import { handleEngagement } from "../src/engagement/engagementApi.js";
 import { handleHqHandoff, xPostTextProblem } from "../src/hq/hqHandoff.js";
-import { handleHqDraftIntake, hqDraftIntakeSwitchedOn, isHqTypedAssetType } from "../src/hq/hqDraftIntake.js";
+import { HQ_INTAKE_MAX_TEXT, handleHqDraftIntake, hqDraftIntakeSwitchedOn, hqTypedEditProblem, isHqTypedAssetType } from "../src/hq/hqDraftIntake.js";
 import { PAUSE_LOOKBACK_DAYS, loadYieldEvents, queryYieldSummary } from "../src/prospecting/prospectingQueryYield.js";
 import { buildXPostImageCard } from "../src/content/xPostImageCard.js";
 import { durableRenderCapReason } from "../src/video/durableRenderCaps.js";
@@ -834,8 +834,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // P2 2026-11-15 (ChatGPT): the owner's edit before approving is saved as a new version; the AI's text stays as the earlier one.
       if (action === "edit") {
         const text = typeof (body as { text?: unknown })?.text === "string" ? ((body as { text?: string }).text ?? "").trim() : "";
-        if (!campaignAssetId || text.length < 1 || text.length > 4000) {
-          res.status(400).json({ error: "Body must be { campaignAssetId, action: 'edit', text: 1-4000 characters }" });
+        const badLength = () => res.status(400).json({ error: "Body must be { campaignAssetId, action: 'edit', text: 1-4000 characters (typed HQ drafts: 1-6000) }" });
+        if (!campaignAssetId || text.length < 1 || text.length > HQ_INTAKE_MAX_TEXT) {
+          badLength();
           return;
         }
         const { data: editAsset } = await client.from("campaign_assets").select("id, stage, platform, asset_type, campaigns(status)").eq("id", campaignAssetId).maybeSingle();
@@ -852,6 +853,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // ChatGPT 2026-11-15: an edited X post passes the same deterministic checks as a new HQ draft (no AI re-review; see docs/APPROVALS.md).
         if (ea.asset_type === "x_feed_post") {
           const problem = xPostTextProblem(text);
+          if (problem) {
+            res.status(422).json({ error: `Edit not saved: ${problem}.` });
+            return;
+          }
+        }
+        // A typed HQ draft may be as long as the intake accepts (6000), and its edit passes the same claim and banned-wording checks.
+        const typedHq = isHqTypedAssetType(ea.asset_type);
+        if (!typedHq && text.length > 4000) {
+          badLength();
+          return;
+        }
+        if (typedHq) {
+          const problem = await hqTypedEditProblem(client, text);
           if (problem) {
             res.status(422).json({ error: `Edit not saved: ${problem}.` });
             return;

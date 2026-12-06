@@ -205,7 +205,7 @@ fun ApprovalsScreen(repo: GrowthOsRepository) {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, asset.previewText)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "Post to ${platformDisplayName(asset.platform)}"))
+        context.startActivity(Intent.createChooser(shareIntent, shareChooserTitle(asset)))
         scope.launch { snackbarHostState.showSnackbar("Copied to clipboard") }
     }
 
@@ -667,6 +667,10 @@ internal fun approvalSnackbarMessage(approve: Boolean, outcome: VideoRenderOutco
     }
 }
 
+
+/** A typed HQ draft (video package, calendar, article) is not a post for one platform, so its share sheet does not say "Post to". */
+internal fun shareChooserTitle(asset: ApprovalAsset): String =
+    if (asset.assetType.startsWith("hq_")) "Share draft" else "Post to ${platformDisplayName(asset.platform)}"
 
 /** The quick reasons offered when rejecting a draft; saved with the rejection (migration 0048). */
 internal val REJECT_REASONS = listOf("Wrong figure or claim", "Wrong tone", "Weak topic", "Too similar to another video")

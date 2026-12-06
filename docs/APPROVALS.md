@@ -34,6 +34,7 @@ If a handoff fails half way, HQ's retry finishes it.
   - The AI's text stays as the earlier version.
   - Only waiting drafts can be edited.
   - An edited X post must pass the same deterministic checks as an HQ draft.
+  - A typed HQ draft (video package, content calendar, article; see HQ_HANDOFF.md) may be edited up to 6000 characters, and the edit passes the claim and banned-wording checks again. Other drafts keep the 4000 limit.
 - **Accepted limitation (ChatGPT 2026-11-15):** an owner's edit is not re-reviewed by AI. The deterministic checks run on it, and the owner still approves it by hand.
 
 ## The queue

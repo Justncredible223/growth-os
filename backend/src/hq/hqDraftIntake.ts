@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { SupabaseCampaignRepository } from "../content/supabaseCampaignRepository.js";
@@ -14,24 +14,35 @@ import {
 import { findDraftingNote } from "../content/draftingNotes.js";
 import { BrandConstitution } from "../knowledge/brandConstitution.js";
 import { SupabaseBrandConstitutionRepository } from "../knowledge/supabaseRepositories.js";
-import { findCloseDraft, HQ_HANDOFF_MAX_PER_WINDOW, HQ_HANDOFF_MIN_TOKEN_LENGTH, HQ_HANDOFF_SOURCE, HQ_HANDOFF_WINDOW_MS, xPostTextProblem } from "./hqHandoff.js";
+import { findCloseDraft, HQ_HANDOFF_MAX_PER_WINDOW, HQ_HANDOFF_MIN_TOKEN_LENGTH, HQ_HANDOFF_SOURCE, HQ_HANDOFF_WINDOW_MS, HQ_REPEAT_OVERLAP, xPostTextProblem } from "./hqHandoff.js";
+import { wordOverlap } from "../content/xPostReceipt.js";
 
 /**
- * The typed HQ draft intake: the receiving side of HQ's GROWTH-OS-INTAKE-CONTRACT.md (fillbook repo, scripts/command-center). Same URL as
- * the older X handoff (POST /api/hq-handoff). DRAFTS ONLY: everything stored waits for the owner at ready_for_owner; nothing here posts,
- * schedules, sends, replies or queues a render.
+ * The signed HQ draft intake: the receiving side of HQ's GROWTH-OS-INTAKE-CONTRACT.md (fillbook repo, scripts/command-center) plus
+ * approval proof v1. Same URL as the older X handoff (POST /api/hq-handoff). DRAFTS ONLY: everything stored waits for the owner at
+ * ready_for_owner; nothing here posts, schedules, sends, replies or queues a render.
  *
- *  - OFF unless HQ_DRAFT_INTAKE is exactly "on". Off, this file is never reached and the older handoff behaves as before.
- *  - On, it REPLACES the older handoff on this URL: unsigned requests are refused. It needs a secret of 32+ characters used for nothing else
- *    (HQ_HANDOFF_TOKEN, and HQ_HANDOFF_TOKEN_NEXT while rotating). HQ_HANDOFF=off switches it off too. No secret: 404.
- *  - NOTHING NEW IS ACCEPTED YET. A new draft needs proof that Claude, ChatGPT and Gemini each approved exactly the bytes received. The
- *    contract has HQ check that before sending but defines nothing the receiver can verify, so noApprovalProof refuses every new draft.
- *    Accepting drafts needs a reviewed change that supplies a real verifier.
+ *  - OFF unless HQ_DRAFT_INTAKE is exactly "on". Off, this file is never reached.
+ *  - On, it REPLACES the older handoff on this URL: unsigned requests are refused. It needs HQ_EXPORT_SECRET (32+ characters, used for
+ *    nothing else; HQ_EXPORT_SECRET_NEXT while rotating). HQ_HANDOFF=off switches it off too. No usable secret: 404.
+ *  - A new draft needs the approval proof: three seat records (claude, openai, gemini), each APPROVE, over the SHA-256 of exactly this
+ *    payload. IT IS HQ ATTESTATION: it shows what HQ recorded, signed with the shared secret HQ holds. It is NOT independent proof that
+ *    any model reviewed or approved anything.
  *  - Anything that cannot be checked or stored refuses (fails closed). Requests, headers and secrets are never logged or echoed.
  */
 export const HQ_INTAKE_RECEIPTS_TABLE = "hq_intake_receipts"; // migration 0058
 export const HQ_INTAKE_MAX_SKEW_MS = 5 * 60 * 1000;
-export const HQ_INTAKE_MAX_BODY_CHARS = 100_000;
+/** The 6000 limit both sides apply: to the whole request body, approval proof included, as HQ's sender does. */
+export const HQ_INTAKE_MAX_REQUEST_CHARS = 6000;
+/** A typed envelope's text, and the owner's edit of one. An X post is capped at 2000. */
+export const HQ_INTAKE_MAX_TEXT = 6000;
+export const HQ_APPROVAL_SEATS = ["claude", "openai", "gemini"] as const;
+export const HQ_APPROVAL_MAX_LIFE_MS = 24 * 60 * 60 * 1000;
+/**
+ * A receipt still 'pending' after this long belongs to an attempt that died: the function serving this route is stopped after 60 seconds
+ * (vercel.json), so nothing can still be writing for it.
+ */
+export const HQ_INTAKE_PENDING_LEASE_MS = 10 * 60 * 1000;
 export const HQ_INTAKE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 export const HQ_INTAKE_WEEKLY_CAPS: Partial<Record<HqIntakeType, number>> = { x_post: 3, video_package: 2 };
 
@@ -66,13 +77,16 @@ const OTHER_SECRET_NAMES = [
   "CRON_SECRET",
   "FILLBOOK_WEBHOOK_SECRET",
   "SUPABASE_SERVICE_ROLE_KEY",
+  // The older handoff's token: an older HQ release holds it, so it must not open the signed intake.
+  "HQ_HANDOFF_TOKEN",
+  "HQ_HANDOFF_TOKEN_NEXT",
 ];
 
 /** The accepted secrets. Removing one from the environment revokes it (a Vercel environment change applies from the next deployment). */
 export function hqIntakeSecrets(env: Env = process.env): string[] {
   if (env.HQ_HANDOFF === "off") return [];
   const others = new Set(OTHER_SECRET_NAMES.map((n) => env[n]).filter(Boolean));
-  return [env.HQ_HANDOFF_TOKEN, env.HQ_HANDOFF_TOKEN_NEXT].filter(
+  return [env.HQ_EXPORT_SECRET, env.HQ_EXPORT_SECRET_NEXT].filter(
     (s): s is string => typeof s === "string" && s.length >= HQ_HANDOFF_MIN_TOKEN_LENGTH && !others.has(s),
   );
 }
@@ -130,7 +144,14 @@ export interface HqIntakeDraft {
   createdAt: string | null;
 }
 
-export type HqIntakeParse = { ok: true; draft: HqIntakeDraft } | ({ ok: false } & HqRefusal);
+export interface HqIntakeRequest extends HqIntakeDraft {
+  /** The approval field as sent (unchecked), or undefined when there is none. */
+  approval: unknown;
+  /** JSON.stringify of the body without "approval", key order as sent: what the approvals must be about. */
+  payload: string;
+}
+
+export type HqIntakeParse = { ok: true; draft: HqIntakeRequest } | ({ ok: false } & HqRefusal);
 
 const HQ_ID = /^hq-\d{1,15}$/;
 const ISO_ANY = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,9})?)?(Z|[+-]\d\d:\d\d)$/;
@@ -146,7 +167,7 @@ function exactKeys(v: unknown, keys: string[]): v is Record<string, unknown> {
   return got.length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(v, k));
 }
 
-/** Contract bodies A and B: exactly their fields, nothing unknown, nothing trimmed or coerced. */
+/** Contract bodies A and B, plus "approval" as the LAST field: exactly their fields, nothing unknown, nothing trimmed or coerced. */
 export function parseHqIntakeBody(rawBody: string): HqIntakeParse {
   const bad = (error: string, status = 400): HqIntakeParse => ({ ok: false, status, error });
   let b: unknown;
@@ -156,6 +177,12 @@ export function parseHqIntakeBody(rawBody: string): HqIntakeParse {
     return bad("the body is not JSON");
   }
   if (!isObject(b)) return bad("the body must be a JSON object");
+  const hasApproval = Object.prototype.hasOwnProperty.call(b, "approval");
+  if (hasApproval && Object.keys(b).at(-1) !== "approval") return bad("approval must be the last field", 422);
+  const { approval, ...unsigned } = b;
+  const request = { approval: hasApproval ? approval : undefined, payload: JSON.stringify(unsigned) };
+  b = unsigned;
+  if (!isObject(b)) return bad("the body must be a JSON object");
 
   if ("type" in b || "version" in b) {
     if (!exactKeys(b, ["version", "type", "hqDraftId", "createdAt", "body", "contentSha256"])) return bad("the envelope must have exactly version, type, hqDraftId, createdAt, body and contentSha256");
@@ -164,9 +191,9 @@ export function parseHqIntakeBody(rawBody: string): HqIntakeParse {
     if (!type) return bad("type must be video_package, content_calendar or article");
     if (typeof b.hqDraftId !== "string" || !HQ_ID.test(b.hqDraftId)) return bad("hqDraftId must be hq-<number>");
     if (typeof b.createdAt !== "string" || !ISO_ANY.test(b.createdAt) || !Number.isFinite(Date.parse(b.createdAt))) return bad("createdAt must be an ISO time");
-    if (typeof b.body !== "string" || b.body.length < 20 || b.body.length > 20000) return bad("body must be 20-20000 characters");
+    if (typeof b.body !== "string" || b.body.length < 20 || b.body.length > HQ_INTAKE_MAX_TEXT) return bad(`body must be 20-${HQ_INTAKE_MAX_TEXT} characters`);
     if (b.contentSha256 !== sha256(b.body)) return bad("contentSha256 does not match the body");
-    return { ok: true, draft: { type, hqDraftId: b.hqDraftId, text: b.body, imageBrief: null, verdict: "not stated", revisionCount: 0, deskReason: "", createdAt: b.createdAt } };
+    return { ok: true, draft: { ...request, type, hqDraftId: b.hqDraftId, text: b.body, imageBrief: null, verdict: "HQ attested", revisionCount: 0, deskReason: HQ_ATTESTATION_NOTE, createdAt: b.createdAt } };
   }
 
   if (!exactKeys(b, ["hqDraftId", "role", "platform", "contentType", "text", "imageBrief", "compliance", "desk"])) return bad("the X post body must have exactly the contract's fields");
@@ -182,7 +209,7 @@ export function parseHqIntakeBody(rawBody: string): HqIntakeParse {
   const desk = b.desk;
   if (!exactKeys(desk, ["decision", "reason"])) return bad("desk must have exactly decision and reason");
   if (desk.decision !== "ready" || typeof desk.reason !== "string" || desk.reason.length > 300) return bad("desk.decision must be ready with a reason of at most 300 characters");
-  return { ok: true, draft: { type: "x_post", hqDraftId: b.hqDraftId, text: b.text, imageBrief: b.imageBrief, verdict: "PASS", revisionCount, deskReason: desk.reason, createdAt: null } };
+  return { ok: true, draft: { ...request, type: "x_post", hqDraftId: b.hqDraftId, text: b.text, imageBrief: b.imageBrief, verdict: "PASS", revisionCount, deskReason: desk.reason, createdAt: null } };
 }
 
 /** HQ's claimscheck.mjs rules that our shared guards do not already cover. No negation excuses here: unsure means refused. */
@@ -198,6 +225,21 @@ const EXTRA_CLAIM_RULES: Array<[RegExp, string]> = [
 const normalise = (t: string) =>
   t.normalize("NFKC").replace(/[\u200B-\u200F\u2060\uFEFF\u00AD]/g, "").replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"');
 
+/** Claim and banned-wording checks on one piece of text. Null when clean. Throws if the brand rules cannot be read. */
+export async function wordingProblem(text: string, brand: BrandConstitution): Promise<string | null> {
+  const t = normalise(text);
+  const shared = containsUnverifiedClaim(t) ?? containsFalseGiveawayClaim(t) ?? containsOwnPostImpersonationClaim(t) ?? containsBannedGenericPhrase(t);
+  const reason = shared?.reason ?? EXTRA_CLAIM_RULES.find(([re]) => re.test(t))?.[1];
+  if (reason) return `it ${reason}`;
+  const vocabulary = await brand.checkVocabulary(t);
+  return vocabulary.length > 0 ? `banned wording "${vocabulary[0]!.matchedPhrase}"` : null;
+}
+
+/** The owner's edit of a typed HQ draft passes the same checks as a new one (api/approvals.ts). */
+export function hqTypedEditProblem(client: SupabaseClient, text: string): Promise<string | null> {
+  return wordingProblem(text, new BrandConstitution(new SupabaseBrandConstitutionRepository(client)));
+}
+
 /** Claim and banned-wording checks on every field the owner could publish from. Null when clean. Throws if the brand rules cannot be read. */
 export async function contentProblem(draft: HqIntakeDraft, brand: BrandConstitution): Promise<string | null> {
   const fields: Array<[string, string]> = [["text", draft.text]];
@@ -209,22 +251,83 @@ export async function contentProblem(draft: HqIntakeDraft, brand: BrandConstitut
     if (problem) return `text refused: ${problem}`;
   }
   for (const [name, value] of fields) {
-    const t = normalise(value);
-    const shared = containsUnverifiedClaim(t) ?? containsFalseGiveawayClaim(t) ?? containsOwnPostImpersonationClaim(t) ?? containsBannedGenericPhrase(t) ?? (draft.type === "x_post" && name === "text" ? dashProblem(t) : null);
-    const reason = shared?.reason ?? EXTRA_CLAIM_RULES.find(([re]) => re.test(t))?.[1];
-    if (reason) return `${name} refused: it ${reason}`;
-    const vocabulary = await brand.checkVocabulary(t);
-    if (vocabulary.length > 0) return `${name} refused: banned wording "${vocabulary[0]!.matchedPhrase}"`;
+    const dash = draft.type === "x_post" && name === "text" ? dashProblem(normalise(value)) : null;
+    if (dash) return `${name} refused: it ${dash.reason}`;
+    const problem = await wordingProblem(value, brand);
+    if (problem) return `${name} refused: ${problem}`;
   }
   return null;
 }
 
-/** Null only when there is proof that all three reviewers approved exactly rawBody; otherwise why not. */
-export type ApprovalProofCheck = (rawBody: string, headers: Headers) => string | null;
+export const HQ_ATTESTATION_NOTE = "HQ records an approval from Claude, ChatGPT and Gemini (HQ attestation, not independent proof).";
 
-/** The contract defines no approval proof the receiver can verify, so there is none to accept. */
-export const noApprovalProof: ApprovalProofCheck = () =>
-  "no verifiable proof that Claude, ChatGPT and Gemini approved exactly this payload: the intake contract defines none yet";
+export interface HqAttestation {
+  v: 1;
+  attestation: "hq";
+  payloadSha256: string;
+  nonce: string;
+  issuedAt: string;
+  expiresAt: string;
+  seats: Array<{ seat: string; reviewerId: string; taskId: string; decidedAt: string }>;
+}
+
+/** The exact text one seat's signature covers (approval proof v1). */
+export function approvalMessage(seat: string, verdict: string, reviewerId: string, taskId: string, decidedAt: string, payloadSha256: string, nonce: string, expiresAt: string): string {
+  return ["fillbook-approval-v1", seat, verdict, reviewerId, taskId, decidedAt, payloadSha256, nonce, expiresAt].join("\n");
+}
+
+const HEX64 = /^[0-9a-f]{64}$/;
+const NONCE = /^[0-9a-f]{32}$/;
+const REVIEWER_ID = /^[A-Za-z0-9_-]{8,64}$/;
+const TASK_ID = /^[A-Za-z0-9_:.-]{1,128}$/;
+const isoUtc = (v: unknown): v is string => typeof v === "string" && ISO_UTC.test(v) && Number.isFinite(Date.parse(v));
+const matches = (v: unknown, re: RegExp): v is string => typeof v === "string" && re.test(v);
+
+export type HqProofCheck = { ok: true; attestation: HqAttestation } | { ok: false; error: string };
+
+/**
+ * Approval proof v1: three seats, in order, each APPROVE, three different reviewer ids, each signed with one accepted secret over this
+ * payload's hash, the nonce and the expiry. HQ ATTESTATION, not independent proof from any model.
+ */
+export function verifyApprovalProof(approval: unknown, payload: string, secrets: string[], now: Date): HqProofCheck {
+  const bad = (why: string): HqProofCheck => ({ ok: false, error: `approval proof refused: ${why}` });
+  if (approval === undefined) return bad("there is none");
+  if (!exactKeys(approval, ["v", "attestation", "payloadSha256", "seats", "issuedAt", "expiresAt", "nonce"])) return bad("it must have exactly v, attestation, payloadSha256, seats, issuedAt, expiresAt and nonce");
+  const { v, attestation, payloadSha256, seats, issuedAt, expiresAt, nonce } = approval;
+  if (v !== 1 || attestation !== "hq") return bad("v must be 1 and attestation hq");
+  if (!matches(payloadSha256, HEX64) || payloadSha256 !== sha256(payload)) return bad("payloadSha256 is not the hash of this payload");
+  if (!matches(nonce, NONCE)) return bad("nonce must be 32 lowercase hex characters");
+  if (!isoUtc(issuedAt) || !isoUtc(expiresAt)) return bad("issuedAt and expiresAt must be ISO UTC times");
+  if (!Array.isArray(seats) || seats.length !== HQ_APPROVAL_SEATS.length) return bad("exactly three seats are required");
+
+  const checked: Array<HqAttestation["seats"][number] & { signature: string }> = [];
+  for (const [i, name] of HQ_APPROVAL_SEATS.entries()) {
+    const entry: unknown = seats[i];
+    if (!exactKeys(entry, ["seat", "verdict", "reviewerId", "taskId", "decidedAt", "signature"])) return bad(`the ${name} seat must have exactly seat, verdict, reviewerId, taskId, decidedAt and signature`);
+    const { seat, verdict, reviewerId, taskId, decidedAt, signature } = entry;
+    if (seat !== name) return bad("the seats must be claude, openai and gemini, in that order");
+    if (verdict !== "APPROVE") return bad(`the ${name} seat did not APPROVE`);
+    if (!matches(reviewerId, REVIEWER_ID) || !matches(taskId, TASK_ID) || !isoUtc(decidedAt) || !matches(signature, HEX64)) return bad(`the ${name} seat has a malformed field`);
+    checked.push({ seat: name, reviewerId, taskId, decidedAt, signature });
+  }
+  if (new Set(checked.map((c) => c.reviewerId)).size !== checked.length) return bad("the three reviewer ids must be different");
+
+  const decided = checked.map((c) => Date.parse(c.decidedAt));
+  const issued = Date.parse(issuedAt);
+  const expires = Date.parse(expiresAt);
+  const latest = now.getTime() + HQ_INTAKE_MAX_SKEW_MS;
+  if (issued > latest || decided.some((d) => d > latest)) return bad("a time is in the future");
+  if (issued < Math.max(...decided)) return bad("issuedAt is before a decision");
+  if (expires > Math.min(...decided) + HQ_APPROVAL_MAX_LIFE_MS) return bad("expiresAt is more than 24 hours after a decision");
+  if (expires <= issued) return bad("expiresAt is not after issuedAt");
+  if (now.getTime() > expires) return bad("it has expired");
+
+  const signedBy = (secret: string) =>
+    checked.every((c) => same(c.signature, createHmac("sha256", secret).update(approvalMessage(c.seat, "APPROVE", c.reviewerId, c.taskId, c.decidedAt, payloadSha256, nonce, expiresAt)).digest("hex")));
+  if (!secrets.some(signedBy)) return bad("a seat signature does not verify");
+
+  return { ok: true, attestation: { v: 1, attestation: "hq", payloadSha256, nonce, issuedAt, expiresAt, seats: checked.map(({ signature: _signature, ...rest }) => rest) } };
+}
 
 /** Case, spacing and punctuation differences are the same content (HQ's postKey). */
 export function contentKey(text: string): string {
@@ -235,20 +338,60 @@ export type HqIntakeResult = { status: number; body: Record<string, unknown> };
 
 const refuse = (status: number, error: string): HqIntakeResult => ({ status, body: { error } });
 
+/** 503 so HQ backs off without spending a try: the receipt is settled after the lease. */
+const unfinished = () => refuse(503, "an earlier attempt for this draft has not finished; nothing new was created; retry later");
+
 interface Receipt {
   status: string;
-  campaign_asset_id: string | null;
+  campaign_asset_id: string;
 }
 
-async function findReceipt(client: SupabaseClient, key: string): Promise<Receipt | null> {
-  const { data, error } = await client.from(HQ_INTAKE_RECEIPTS_TABLE).select("status, campaign_asset_id").eq("idempotency_key", key).maybeSingle();
+async function findReceipt(client: SupabaseClient, column: "idempotency_key" | "nonce", value: string): Promise<Receipt | null> {
+  const { data, error } = await client.from(HQ_INTAKE_RECEIPTS_TABLE).select("status, campaign_asset_id").eq(column, value).maybeSingle();
   if (error) throw new Error("receipt lookup failed");
   return (data as Receipt | null) ?? null;
 }
 
 function knownKey(receipt: Receipt): HqIntakeResult {
-  if (receipt.status === "stored" && receipt.campaign_asset_id) return { status: 200, body: { assetId: receipt.campaign_asset_id, duplicate: true } };
-  return refuse(409, "an earlier attempt with this key has not finished; nothing new was created");
+  return receipt.status === "stored" ? { status: 200, body: { assetId: receipt.campaign_asset_id, duplicate: true } } : unfinished();
+}
+
+type CampaignState = { status: string; decided_at?: string | null } | null;
+
+async function campaignState(client: SupabaseClient, id: string): Promise<CampaignState> {
+  const { data, error } = await client.from("campaigns").select("status, decided_at").eq("id", id).maybeSingle();
+  if (error) throw new Error("campaign lookup failed");
+  return (data as CampaignState) ?? null;
+}
+
+/**
+ * Settles receipts left 'pending' by an attempt that died. The campaign id was reserved in the receipt before anything was written, so what
+ * the attempt left behind is known exactly. A draft that reached the owner (or was decided) keeps its receipt, now 'stored'. Anything less
+ * is retired FIRST and only then is the receipt removed, so there is never a second visible draft.
+ */
+export async function recoverStalePending(client: SupabaseClient, now: Date): Promise<void> {
+  const { data, error } = await client
+    .from(HQ_INTAKE_RECEIPTS_TABLE)
+    .select("idempotency_key, campaign_id")
+    .eq("status", "pending")
+    .lt("created_at", new Date(now.getTime() - HQ_INTAKE_PENDING_LEASE_MS).toISOString())
+    .limit(20);
+  if (error) throw new Error("pending receipt lookup failed");
+  for (const row of (data ?? []) as Array<{ idempotency_key: string; campaign_id: string }>) {
+    let campaign = await campaignState(client, row.campaign_id);
+    if (campaign?.status === "draft") {
+      const { error: retireError } = await client.from("campaigns").update({ status: "retired" }).eq("id", row.campaign_id).eq("status", "draft");
+      if (retireError) throw new Error("half-built draft could not be retired");
+      campaign = await campaignState(client, row.campaign_id);
+      if (campaign?.status === "draft") throw new Error("half-built draft could not be retired");
+    }
+    // Reached the owner: in Approvals, approved, or rejected by a decision (decided_at). Retired without one is our own half-built retirement.
+    const reached = campaign !== null && (campaign.status === "in_review" || campaign.status === "approved" || Boolean(campaign.decided_at));
+    const receipts = client.from(HQ_INTAKE_RECEIPTS_TABLE);
+    const change = reached ? receipts.update({ status: "stored" }) : receipts.delete();
+    const { error: settleError } = await change.eq("idempotency_key", row.idempotency_key).eq("campaign_id", row.campaign_id).eq("status", "pending");
+    if (settleError) throw new Error("pending receipt could not be settled");
+  }
 }
 
 /** Drafts the older handoff stored (no receipt): they still count for duplicates and the weekly X cap. */
@@ -273,8 +416,30 @@ async function countReceipts(client: SupabaseClient, since: Date, type?: HqIntak
   return count;
 }
 
-/** Creates the draft for a reserved receipt. Returns the asset id; on failure the half-built campaign is retired and the error rethrown. */
-async function createDraft(client: SupabaseClient, draft: HqIntakeDraft, key: string, now: Date): Promise<string> {
+/**
+ * Near-copy check for an X post, run AFTER its receipt is written. Another request carrying a near-copy either still has a pending receipt
+ * (read here first) or had already put its draft in Approvals (found by findCloseDraft, read second), so two near-copies never both pass.
+ */
+async function nearCopy(client: SupabaseClient, text: string, key: string, now: Date): Promise<HqIntakeResult | null> {
+  const { data, error } = await client.from(HQ_INTAKE_RECEIPTS_TABLE).select("idempotency_key, x_text").eq("intake_type", "x_post").eq("status", "pending").limit(100);
+  if (error) throw new Error("pending receipt lookup failed");
+  const rival = ((data ?? []) as Array<{ idempotency_key: string; x_text: string }>).some((r) => r.idempotency_key !== key && wordOverlap(text, r.x_text) >= HQ_REPEAT_OVERLAP);
+  if (rival) return refuse(503, "a very similar post is being received; retry later");
+  const closeTo = await findCloseDraft(client, text, now, { failClosed: true });
+  return closeTo ? refuse(409, `duplicate: too close to ${closeTo}`) : null;
+}
+
+/** The ids chosen when the receipt was reserved, so whatever a dead attempt leaves behind can be found again. */
+interface Reserved {
+  key: string;
+  campaignId: string;
+  assetId: string;
+}
+
+class KeepReceipt extends Error {}
+
+/** Creates the draft for a reserved receipt. On failure the half-built campaign is retired and the error rethrown. */
+async function createDraft(client: SupabaseClient, draft: HqIntakeDraft, attestation: HqAttestation, ids: Reserved, now: Date): Promise<void> {
   const typed = draft.type === "x_post" ? null : HQ_TYPED_ASSETS[draft.type];
   const label = typed?.label ?? "X draft";
   const platform = typed?.platform ?? "x";
@@ -299,111 +464,136 @@ async function createDraft(client: SupabaseClient, draft: HqIntakeDraft, key: st
     .single();
   if (oppError) throw new Error("opportunity insert failed");
 
-  const campaignId = await repo.createCampaign((opp as { id: string }).id, `HQ ${label} ${draft.hqDraftId}`);
+  const retire = async () => {
+    const { error } = await client.from("campaigns").update({ status: "retired" }).eq("id", ids.campaignId);
+    // A half-built draft that could not be retired keeps its receipt; recoverStalePending settles it after the lease.
+    if (error) throw new KeepReceipt();
+  };
+
+  const { error: campaignError } = await client.from("campaigns").insert({ id: ids.campaignId, opportunity_id: (opp as { id: string }).id, thesis: `HQ ${label} ${draft.hqDraftId}` });
+  if (campaignError) throw new Error("campaign insert failed");
   try {
-    const assetId = await repo.createCampaignAsset(campaignId, platform, assetType);
-    await repo.insertContentVersion(assetId, 1, draft.text, {
+    const { error: assetError } = await client.from("campaign_assets").insert({ id: ids.assetId, campaign_id: ids.campaignId, platform, asset_type: assetType, stage: "draft" });
+    if (assetError) throw new Error("asset insert failed");
+    await repo.insertContentVersion(ids.assetId, 1, draft.text, {
       source: HQ_HANDOFF_SOURCE,
       hqIntake: draft.type,
       // Only an X post carries hqDraftId, which the older handoff dedupes on; one HQ draft number may also have typed envelopes.
       ...(typed ? { hqSourceDraftId: draft.hqDraftId, hqCreatedAt: draft.createdAt } : { hqDraftId: draft.hqDraftId }),
-      hqIdempotencyKey: key,
+      hqIdempotencyKey: ids.key,
       verdict: draft.verdict,
       revisionCount: draft.revisionCount,
       deskReason: draft.deskReason,
       imageBrief: draft.imageBrief,
+      hqAttestation: attestation,
     });
-    await repo.updateAssetStage(assetId, "ready_for_owner");
-    const { error: statusError } = await client.from("campaigns").update({ status: "in_review", updated_at: now.toISOString() }).eq("id", campaignId);
+    await repo.updateAssetStage(ids.assetId, "ready_for_owner");
+    const { error: statusError } = await client.from("campaigns").update({ status: "in_review", updated_at: now.toISOString() }).eq("id", ids.campaignId);
     if (statusError) throw new Error("campaign status update failed");
-    const { error: receiptError } = await client.from(HQ_INTAKE_RECEIPTS_TABLE).update({ status: "stored", campaign_asset_id: assetId }).eq("idempotency_key", key);
-    if (receiptError) throw new Error("receipt update failed");
-    return assetId;
   } catch (err) {
-    const { error: retireError } = await client.from("campaigns").update({ status: "retired" }).eq("id", campaignId);
-    // A half-built draft that could not be retired keeps its receipt, so a retry cannot create a second one.
-    if (retireError) throw new KeepReceipt();
+    await retire();
     throw err;
+  }
+  // The draft is now in Approvals. If this write fails the receipt stays pending and is marked stored after the lease; nothing is redone.
+  const { data: marked, error: receiptError } = await client
+    .from(HQ_INTAKE_RECEIPTS_TABLE)
+    .update({ status: "stored" })
+    .eq("idempotency_key", ids.key)
+    .eq("campaign_id", ids.campaignId)
+    .select("idempotency_key");
+  if (receiptError) throw new KeepReceipt();
+  // The reservation is gone (it was settled as dead): withdraw this draft rather than risk a second one.
+  if (((marked ?? []) as unknown[]).length === 0) {
+    await retire();
+    throw new Error("the reservation was lost");
   }
 }
 
-class KeepReceipt extends Error {}
-
-async function release(client: SupabaseClient, key: string): Promise<void> {
-  const { error } = await client.from(HQ_INTAKE_RECEIPTS_TABLE).delete().eq("idempotency_key", key).eq("status", "pending");
+/** Removes this attempt's own reservation, never another's. */
+async function release(client: SupabaseClient, ids: Reserved): Promise<void> {
+  const { error } = await client.from(HQ_INTAKE_RECEIPTS_TABLE).delete().eq("idempotency_key", ids.key).eq("campaign_id", ids.campaignId).eq("status", "pending");
   if (error) console.warn("[hq-intake] a pending receipt could not be released");
 }
 
 export interface HqIntakeOptions {
   now?: Date;
-  approvalProblem?: ApprovalProofCheck;
 }
 
-/** Everything after authentication: contract rules 4, 5 and 7 plus the content checks, caps and duplicate detection. */
-export async function receiveHqDraft(
-  client: SupabaseClient,
-  draft: HqIntakeDraft,
-  rawBody: string,
-  headers: Headers,
-  options: HqIntakeOptions = {},
-): Promise<HqIntakeResult> {
-  const now = options.now ?? new Date();
+/** Everything after transport authentication: replay, approval proof, content checks, duplicates, caps and storage. */
+export async function receiveHqDraft(client: SupabaseClient, draft: HqIntakeRequest, rawBody: string, secrets: string[], now: Date): Promise<HqIntakeResult> {
   const key = sha256(rawBody);
+  await recoverStalePending(client, now);
 
-  const known = await findReceipt(client, key);
+  // The identical request answers with the original result, even after its approvals have expired.
+  const known = await findReceipt(client, "idempotency_key", key);
   if (known) return knownKey(known);
+
+  const proof = verifyApprovalProof(draft.approval, draft.payload, secrets, now);
+  if (!proof.ok) return refuse(422, proof.error);
+  const { attestation } = proof;
+  const usedNonce = () => refuse(409, "replay conflict: this approval nonce was already used by another request");
+  if (await findReceipt(client, "nonce", attestation.nonce)) return usedNonce();
 
   const problem = await contentProblem(draft, new BrandConstitution(new SupabaseBrandConstitutionRepository(client)));
   if (problem) return refuse(422, problem);
-  const unapproved = (options.approvalProblem ?? noApprovalProof)(rawBody, headers);
-  if (unapproved) return refuse(422, unapproved);
 
-  const sameId = await client.from(HQ_INTAKE_RECEIPTS_TABLE).select("idempotency_key").eq("intake_type", draft.type).eq("hq_draft_id", draft.hqDraftId).maybeSingle();
+  const sameId = await client.from(HQ_INTAKE_RECEIPTS_TABLE).select("status").eq("intake_type", draft.type).eq("hq_draft_id", draft.hqDraftId).maybeSingle();
   if (sameId.error) throw new Error("receipt lookup failed");
-  if (sameId.data) return refuse(409, "hqDraftId already received with different content");
+  if (sameId.data) return (sameId.data as { status: string }).status === "pending" ? unfinished() : refuse(409, "hqDraftId already received with different content");
 
   const fingerprint = contentKey(draft.text);
   const older = await olderHandoffRows(client);
   if (draft.type === "x_post" && older.some((r) => r.metadata?.hqDraftId === draft.hqDraftId)) return refuse(409, "hqDraftId already stored by the earlier handoff");
   if (older.some((r) => contentKey(r.body) === fingerprint)) return refuse(409, "duplicate: the same content was already handed over");
-  if (draft.type === "x_post") {
-    const closeTo = await findCloseDraft(client, draft.text, now, { failClosed: true });
-    if (closeTo) return refuse(409, `duplicate: too close to ${closeTo}`);
-  }
 
-  // Reserve the key first: the table's unique constraints are the replay and exact-duplicate protection, also between concurrent requests.
+  // Reserve first: the table's unique constraints are the replay and exact-duplicate protection, also between concurrent requests.
+  const ids: Reserved = { key, campaignId: randomUUID(), assetId: randomUUID() };
   const { error: reserveError } = await client.from(HQ_INTAKE_RECEIPTS_TABLE).insert({
     idempotency_key: key,
     intake_type: draft.type,
     hq_draft_id: draft.hqDraftId,
     content_key: fingerprint,
+    nonce: attestation.nonce,
+    payload_sha256: attestation.payloadSha256,
+    attestation,
+    x_text: draft.type === "x_post" ? draft.text : null,
     status: "pending",
+    campaign_id: ids.campaignId,
+    campaign_asset_id: ids.assetId,
     created_at: now.toISOString(),
   });
   if (reserveError) {
     if (reserveError.code !== "23505") throw new Error("receipt insert failed");
-    const raced = await findReceipt(client, key);
-    return raced ? knownKey(raced) : refuse(409, "duplicate: the same content or hqDraftId was already received");
+    const raced = await findReceipt(client, "idempotency_key", key);
+    if (raced) return knownKey(raced);
+    return (await findReceipt(client, "nonce", attestation.nonce)) ? usedNonce() : refuse(409, "duplicate: the same content or hqDraftId was already received");
   }
 
+  const giveBack = async (result: HqIntakeResult) => {
+    await release(client, ids);
+    return result;
+  };
   try {
+    if (draft.type === "x_post") {
+      const copy = await nearCopy(client, draft.text, key, now);
+      if (copy) return await giveBack(copy);
+    }
     // Counted AFTER the reservation is written, own row included: two requests at once can never both slip under a cap.
     const cap = HQ_INTAKE_WEEKLY_CAPS[draft.type];
     if (cap !== undefined) {
       const since = new Date(now.getTime() - HQ_INTAKE_WEEK_MS);
       const earlier = draft.type === "x_post" ? older.filter((r) => Date.parse(r.created_at) > since.getTime()).length : 0;
       if ((await countReceipts(client, since, draft.type)) + earlier > cap) {
-        await release(client, key);
-        return refuse(429, `weekly cap: at most ${cap} ${draft.type === "x_post" ? "X posts" : "video packages"} in any 7 days`);
+        return await giveBack(refuse(429, `weekly cap: at most ${cap} ${draft.type === "x_post" ? "X posts" : "video packages"} in any 7 days`));
       }
     }
     if ((await countReceipts(client, new Date(now.getTime() - HQ_HANDOFF_WINDOW_MS))) > HQ_HANDOFF_MAX_PER_WINDOW) {
-      await release(client, key);
-      return refuse(429, "too many handoffs in the last 10 minutes; retry later");
+      return await giveBack(refuse(429, "too many handoffs in the last 10 minutes; retry later"));
     }
-    return { status: 201, body: { assetId: await createDraft(client, draft, key, now) } };
+    await createDraft(client, draft, attestation, ids, now);
+    return { status: 201, body: { assetId: ids.assetId } };
   } catch (err) {
-    if (!(err instanceof KeepReceipt)) await release(client, key);
+    if (!(err instanceof KeepReceipt)) await release(client, ids);
     throw err;
   }
 }
@@ -431,7 +621,7 @@ export async function handleHqDraftIntake(
     rawBody = null;
   }
   if (rawBody === null) return send(refuse(400, "the body is not JSON"));
-  if (rawBody.length > HQ_INTAKE_MAX_BODY_CHARS) return send(refuse(413, "the body is too large"));
+  if (rawBody.length > HQ_INTAKE_MAX_REQUEST_CHARS) return send(refuse(413, "the body is too large"));
 
   const now = options.now ?? new Date();
   const unauthentic = checkSignedRequest(req.headers, rawBody, secret, now);
@@ -441,7 +631,7 @@ export async function handleHqDraftIntake(
   if (!parsed.ok) return send(refuse(parsed.status, parsed.error));
 
   try {
-    send(await receiveHqDraft(getClient(), parsed.draft, rawBody, req.headers, { ...options, now }));
+    send(await receiveHqDraft(getClient(), parsed.draft, rawBody, secrets, now));
   } catch {
     // No detail: a storage error message could quote the request. A missing migration 0058 lands here.
     console.warn("[hq-intake] storage or rule check unavailable; the draft was not accepted");
