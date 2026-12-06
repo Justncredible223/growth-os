@@ -1,0 +1,26 @@
+{
+  "description": "Body B: typed envelope, a non-ASCII article",
+  "spec": "APPROVAL_PROOF_V1",
+  "producedBy": "HQ real sender (handoff.mjs deliver), throwaway secret",
+  "hqCommitAtGeneration": "fa6dd2ba7dd1bc85cc5264ad4abc658dc18273ac",
+  "secret": "test-only-secret-000000000000000000",
+  "verifyAt": "2026-12-05T20:00:00.000Z",
+  "request": {
+    "method": "POST",
+    "url": "https://growth.example.invalid/api/hq-handoff",
+    "headers": {
+      "Authorization": "Bearer test-only-secret-000000000000000000",
+      "Content-Type": "application/json",
+      "User-Agent": "Mozilla/5.0 (compatible; FillbookHQ/1.0)",
+      "Idempotency-Key": "35ba4eb37a51ae420c308a51a61b2a03a2330ba156edf6d23355c44432ff13db",
+      "X-HQ-Timestamp": "2026-12-05T20:00:00.000Z",
+      "X-HQ-Signature": "6898f030c2238be7092dd4d85bc5b60add7ff629095a337c050ac16b996ec6fc"
+    },
+    "body": "{\"version\":1,\"type\":\"article\",\"hqDraftId\":\"hq-42\",\"createdAt\":\"2026-12-05T18:00:00.000Z\",\"body\":\"Revisión semanal de operaciones importadas\\n\\nImporte su archivo, revise cada día y anote lo que quiera repetir. Für die Wochenübersicht: Notizen, Etiketten und Kalender. Une relecture calme aide à repérer ses habitudes. 毎週の振り返り: 取引を読み込み、メモを残します。 Ünïcödé \\\"quotes\\\", a backslash \\\\ and a tab\\there. Risk disclosure: futures trading involves substantial risk of loss.\",\"contentSha256\":\"e85e4254f860c81fb50d5d5220fd3d759ddecf4d512c8de900bf6a5de6ef5b7b\",\"approval\":{\"v\":1,\"attestation\":\"hq\",\"payloadSha256\":\"eb5ca35103d9c8026b6c68f790bc10bb1400dd5ac3a9d6820ae84c2dd94e9ed6\",\"seats\":[{\"seat\":\"claude\",\"verdict\":\"APPROVE\",\"reviewerId\":\"53cedad36fc9e751\",\"taskId\":\"6a00db3ab98ff117\",\"decidedAt\":\"2026-12-05T19:51:00.000Z\",\"signature\":\"ebd7cb7596390341d3721f8cea59b72e15744661bbf2bb92f3eebdf07bcf5984\"},{\"seat\":\"openai\",\"verdict\":\"APPROVE\",\"reviewerId\":\"496922e5245b8b52\",\"taskId\":\"6a00db3ab98ff117\",\"decidedAt\":\"2026-12-05T19:41:00.000Z\",\"signature\":\"4a67bd582c02ea5cbd7fee751ed3a27b7ae1fe7ad8f0b7b1183b5a7e9c6184c1\"},{\"seat\":\"gemini\",\"verdict\":\"APPROVE\",\"reviewerId\":\"9c94d1fb7d58474d\",\"taskId\":\"6a00db3ab98ff117\",\"decidedAt\":\"2026-12-05T19:46:00.000Z\",\"signature\":\"daeef111794761ebea1ddc8a744ce27fd5aecffa2742d61fbeefb820f3c62383\"}],\"issuedAt\":\"2026-12-05T20:00:00.000Z\",\"expiresAt\":\"2026-12-06T19:30:00.000Z\",\"nonce\":\"1c199a4c07dba1cebd602e0ecffdf86b\"}}"
+  },
+  "expected": {
+    "bodyChars": 1447,
+    "bodyUtf8Bytes": 1503,
+    "payloadWithoutApproval": "{\"version\":1,\"type\":\"article\",\"hqDraftId\":\"hq-42\",\"createdAt\":\"2026-12-05T18:00:00.000Z\",\"body\":\"Revisión semanal de operaciones importadas\\n\\nImporte su archivo, revise cada día y anote lo que quiera repetir. Für die Wochenübersicht: Notizen, Etiketten und Kalender. Une relecture calme aide à repérer ses habitudes. 毎週の振り返り: 取引を読み込み、メモを残します。 Ünïcödé \\\"quotes\\\", a backslash \\\\ and a tab\\there. Risk disclosure: futures trading involves substantial risk of loss.\",\"contentSha256\":\"e85e4254f860c81fb50d5d5220fd3d759ddecf4d512c8de900bf6a5de6ef5b7b\"}"
+  }
+}

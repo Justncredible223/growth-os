@@ -1,4 +1,5 @@
 import { createHash, createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   exactBody,
@@ -426,6 +427,33 @@ describe("hq draft intake: authentication, replay and revocation", () => {
     const down = await call(envelope(2));
     expect(down.status).toBe(503);
     expect(JSON.stringify([logs, leaked, down])).not.toContain(SECRET);
+  });
+});
+
+describe("hq draft intake: HQ's real approval proof v1 output", () => {
+  // Written by HQ's own sender with a throwaway secret (fillbook repo, hqCommitAtGeneration inside each file). Copied unchanged.
+  const vector = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/approval-vectors/${name}.json`, import.meta.url), "utf8"));
+
+  it.each([
+    ["x-post", "x_feed_post"],
+    ["article", "hq_article"],
+  ])("accepts %s byte for byte as a draft, once", async (name, assetType) => {
+    const v = vector(name);
+    const raw: string = v.request.body;
+    expect([raw.length, Buffer.byteLength(raw)]).toEqual([v.expected.bodyChars, v.expected.bodyUtf8Bytes]);
+    expect(exactBody(JSON.parse(raw))).toBe(raw);
+    const { approval, ...unsigned } = JSON.parse(raw);
+    expect(JSON.stringify(unsigned)).toBe(v.expected.payloadWithoutApproval);
+    const headers = Object.fromEntries(Object.entries(v.request.headers as Record<string, string>).map(([k, value]) => [k.toLowerCase(), value]));
+    vi.stubEnv("HQ_EXPORT_SECRET", v.secret);
+    const now = new Date(v.verifyAt);
+    const first = await call(raw, { headers, now });
+    expect(first).toEqual({ status: 201, body: { assetId: assets()[0]!.id } });
+    expect(assets().map((a) => [a.asset_type, a.stage])).toEqual([[assetType, "ready_for_owner"]]);
+    expect(db.rows("content_versions")[0]!.body).toBe(unsigned.text ?? unsigned.body);
+    expect(db.rows("hq_intake_receipts")[0]!.nonce).toBe(approval.nonce);
+    expect(await call(raw, { headers, now })).toEqual({ status: 200, body: { assetId: first.body.assetId, duplicate: true } });
+    expect(assets()).toHaveLength(1);
   });
 });
 

@@ -30,7 +30,7 @@ Receiving side of HQ's `GROWTH-OS-INTAKE-CONTRACT.md` plus approval proof v1; co
 
 1. **Refuse the old ungated handoff (can be done first, on its own):** on the growth-os Vercel project, Production environment, add `HQ_LEGACY_HANDOFF` = `refuse`, then redeploy. This needs this code to be deployed. Until then, or as well, removing `HQ_HANDOFF_TOKEN` also answers 404. Undo: remove `HQ_LEGACY_HANDOFF` and redeploy.
 2. **Database:** open the Supabase SQL editor of project fillbook-growth-os and run the whole of `backend/src/db/migrations/0058_hq_draft_intake.sql`. Check: `select count(*) from hq_intake_receipts;` answers 0.
-3. **Secret:** generate a new one (32+ characters) and install it yourself as `HQ_EXPORT_SECRET` on Vercel and at HQ. Remove `HQ_HANDOFF_TOKEN` at both ends.
+3. **Secret:** generate a new one (32+ characters) and install it yourself as `HQ_EXPORT_SECRET` on Vercel and at HQ (HQ: `tools/set-export-secret.mjs` in the fillbook repo). Remove `HQ_HANDOFF_TOKEN` at both ends and never restore it at HQ.
 4. **Switch on:** add `HQ_DRAFT_INTAKE` = `on` and redeploy.
 
 **Turn off:** remove `HQ_DRAFT_INTAKE` and redeploy (keep `HQ_LEGACY_HANDOFF=refuse`, or the old handoff answers again if its token is still set). **Reverse the migration** only after that: `drop table if exists hq_intake_receipts;`. Stored drafts stay; the replay and duplicate memory is lost.
