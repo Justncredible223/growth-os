@@ -228,6 +228,24 @@ export async function storeHqDraft(client: SupabaseClient, draft: HqHandoffDraft
 /** Word overlap at or above this with a waiting draft or a recent post means "the same post again". Same bar as Today's X Post receipt. */
 export const HQ_REPEAT_OVERLAP = REPEAT_OVERLAP;
 
+/** Characters that show as nothing: format characters (zero-width, direction marks, tags) and the other default-ignorables. */
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+/** Every dash and hyphen, the minus sign and the hyphen look-alikes outside the dash category. */
+const DASH_LIKE = /[\p{Pd}\u2212\u2043\u02D7]/gu;
+
+/** NFKC, invisible characters replaced by [gap], every dash a plain hyphen, curly quotes made plain. */
+export function plainText(text: string, gap = ""): string {
+  return text.normalize("NFKC").replace(INVISIBLE, gap).normalize("NFKC").replace(DASH_LIKE, "-").replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"');
+}
+
+/** Markdown emphasis and code markers, which can sit inside a word without breaking how it reads. */
+export const EMPHASIS = /[*_~`]/g;
+
+/** Word overlap of two texts as they read: both normalised, with invisible characters once removed and once read as spaces. */
+export function repeatOverlap(a: string, b: string): number {
+  return Math.max(...["", " "].map((gap) => wordOverlap(plainText(a, gap).replace(EMPHASIS, ""), plainText(b, gap).replace(EMPHASIS, ""))));
+}
+
 /**
  * "a draft waiting in Approvals" / "a post from the last 30 days", or null when the text is new enough. Best effort: a failed read admits,
  * unless failClosed (the typed intake, hqDraftIntake.ts), where it throws.
@@ -243,13 +261,13 @@ export async function findCloseDraft(client: SupabaseClient, text: string, now: 
       .limit(50);
     for (const asset of (waiting ?? []) as Array<{ content_versions: Array<{ body: string; version: number }> | null }>) {
       const latest = [...(asset.content_versions ?? [])].sort((x, y) => y.version - x.version)[0];
-      if (latest && wordOverlap(text, latest.body) >= HQ_REPEAT_OVERLAP) return "a draft already waiting in Approvals";
+      if (latest && repeatOverlap(text, latest.body) >= HQ_REPEAT_OVERLAP) return "a draft already waiting in Approvals";
     }
     const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
     const { data: posts, error: postsError } = await client.from("x_own_posts").select("text").gte("created_at", since).limit(300);
     if (options.failClosed && (waitingError || postsError)) throw new Error("duplicate lookup failed");
     for (const p of (posts ?? []) as Array<{ text: string }>) {
-      if (wordOverlap(text, p.text) >= HQ_REPEAT_OVERLAP) return "a post from the last 30 days";
+      if (repeatOverlap(text, p.text) >= HQ_REPEAT_OVERLAP) return "a post from the last 30 days";
     }
     if (options.includeApproved) {
       // Approved in the last 30 days: waiting for the owner to post it (or posted and not yet read back from X). Read after the waiting
@@ -264,7 +282,7 @@ export async function findCloseDraft(client: SupabaseClient, text: string, now: 
       if (options.failClosed && approvedError) throw new Error("duplicate lookup failed");
       for (const asset of (approved ?? []) as Array<{ content_versions: Array<{ body: string; version: number }> | null }>) {
         const latest = [...(asset.content_versions ?? [])].sort((x, y) => y.version - x.version)[0];
-        if (latest && wordOverlap(text, latest.body) >= HQ_REPEAT_OVERLAP) return "a draft approved in the last 30 days";
+        if (latest && repeatOverlap(text, latest.body) >= HQ_REPEAT_OVERLAP) return "a draft approved in the last 30 days";
       }
     }
   } catch (err) {

@@ -14,8 +14,7 @@ import {
 import { findDraftingNote } from "../content/draftingNotes.js";
 import { BrandConstitution } from "../knowledge/brandConstitution.js";
 import { SupabaseBrandConstitutionRepository } from "../knowledge/supabaseRepositories.js";
-import { findCloseDraft, HQ_HANDOFF_MAX_PER_WINDOW, HQ_HANDOFF_MIN_TOKEN_LENGTH, HQ_HANDOFF_SOURCE, HQ_HANDOFF_WINDOW_MS, HQ_REPEAT_OVERLAP, xPostTextProblem } from "./hqHandoff.js";
-import { wordOverlap } from "../content/xPostReceipt.js";
+import { EMPHASIS, findCloseDraft, HQ_HANDOFF_MAX_PER_WINDOW, HQ_HANDOFF_MIN_TOKEN_LENGTH, HQ_HANDOFF_SOURCE, HQ_HANDOFF_WINDOW_MS, HQ_REPEAT_OVERLAP, plainText as plain, repeatOverlap, xPostTextProblem } from "./hqHandoff.js";
 
 /**
  * The signed HQ draft intake: the receiving side of HQ's GROWTH-OS-INTAKE-CONTRACT.md (fillbook repo, scripts/command-center) plus
@@ -161,6 +160,9 @@ const ISO_ANY = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,9})?)?(Z|[+-]\d\d:\d\d)
 const HQ_LINK = /https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|io|co|net|org|app|dev|ai|me|gg|ly|xyz)\b|\b[a-z0-9-]+\.[a-z]{2,24}\/\S/i;
 /** NUL and unpaired surrogates: the database cannot store them. */
 const UNSTORABLE = /[\u0000\p{Surrogate}]/u;
+/** Control characters other than tab, newline and return, and the blank braille pattern: they show as nothing or as a space. */
+const CONTROL_OR_BLANK = /[^\P{Cc}\t\n\r]|\u2800/u;
+const CONTROL_REASON = "a control character or a blank braille pattern";
 /** Hooks, reply ideas and notes are HQ suggestions; their labels inside a post mean they came along. */
 const SUGGESTION_LABEL = /^[\s*#_>-]*(?:hook|reply angles?|reply ideas?|image brief|notes for the owner)\b[\s*_]*:/im;
 
@@ -176,15 +178,18 @@ export function parseHqIntakeBody(rawBody: string): HqIntakeParse {
   const bad = (error: string, status = 400): HqIntakeParse => ({ ok: false, status, error });
   let b: unknown;
   let unstorable = false;
+  let control = false;
   try {
     b = JSON.parse(rawBody, (name, value) => {
       if (UNSTORABLE.test(name) || (typeof value === "string" && UNSTORABLE.test(value))) unstorable = true;
+      if (CONTROL_OR_BLANK.test(name) || (typeof value === "string" && CONTROL_OR_BLANK.test(value))) control = true;
       return value;
     });
   } catch {
     return bad("the body is not JSON");
   }
   if (unstorable) return bad("the body contains a NUL character or an unpaired surrogate", 422);
+  if (control) return bad(`the body contains ${CONTROL_REASON}`, 422);
   if (!isObject(b)) return bad("the body must be a JSON object");
   const hasApproval = Object.prototype.hasOwnProperty.call(b, "approval");
   if (hasApproval && Object.keys(b).at(-1) !== "approval") return bad("approval must be the last field", 422);
@@ -230,15 +235,6 @@ const EXTRA_CLAIM_RULES: Array<[RegExp, string]> = [
   [/\byou should (buy|sell|take|enter|short|long)\b|\bprice target\b|\bwill (go|move) (up|down)\b/i, "gives trading advice or a prediction"],
 ];
 
-/** Characters that show as nothing: format characters (zero-width, direction marks, tags) and the other default-ignorables. */
-const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
-/** Markdown emphasis and code markers, which can sit inside a word without breaking how it reads. */
-const EMPHASIS = /[*_~`]/g;
-
-/** NFKC, invisible characters replaced by [gap], curly quotes made plain. */
-const plain = (t: string, gap = "") =>
-  t.normalize("NFKC").replace(INVISIBLE, gap).normalize("NFKC").replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
-
 /**
  * The readings of a text the checks must all pass, so nothing hides a phrase: invisible characters removed, the same without emphasis
  * markers, and invisible characters read as spaces. A hit in any one refuses.
@@ -249,13 +245,38 @@ function readings(text: string): { unmarked: string; all: string[] } {
   return { unmarked, all: [...new Set([joined, unmarked, plain(text, " ")])] };
 }
 
-/** A Cyrillic or Greek lookalike inside a Latin word. Whole words in one script are left alone. */
+/** Greek letters used in ordinary formulas that do not pass for Latin ones (NFKC has already turned the micro sign into mu). */
+const FORMULA_GREEK = /[\u0394\u03A0\u03A3\u03A6\u03A9\u03B2\u03B8\u03BB\u03BC\u03C0\u03C3\u03C6]/gu;
+
+/** A Cyrillic or Greek lookalike inside a Latin word. Whole words in one script, and formula letters, are left alone. */
 function mixesScripts(text: string): boolean {
-  return (text.match(/[\p{L}\p{M}]+/gu) ?? []).some((w) => /\p{Script=Latin}/u.test(w) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(w));
+  return (text.match(/[\p{L}\p{M}]+/gu) ?? []).some((w) => /\p{Script=Latin}/u.test(w) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(w.replace(FORMULA_GREEK, "")));
+}
+
+/**
+ * An invisible character between two Latin letters or digits. Emoji joiners and variation selectors sit next to emoji, not there.
+ */
+const HIDDEN_IN_WORD = /[\p{Script=Latin}\p{Nd}]\p{M}*[\p{Cf}\p{Default_Ignorable_Code_Point}]+[\p{Script=Latin}\p{Nd}]/u;
+const HTML_COMMENT = /<!--/;
+const HTML_ENTITY = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]{1,31};)/i;
+/** A backslash, with or without the punctuation it escapes, inside a word. */
+const BACKSLASH_IN_WORD = /[\p{L}\p{N}]\p{M}*(?:\\[-.'"]*)+[\p{L}\p{N}]/u;
+
+/** Markup and hidden characters that change how a text reads once it is pasted or rendered. */
+function disguiseProblem(text: string): string | null {
+  const normal = text.normalize("NFKC");
+  if ([text, normal, normal.replace(EMPHASIS, "")].some((t) => HIDDEN_IN_WORD.test(t))) return "it has an invisible character inside a word or number";
+  const { unmarked, all } = readings(text);
+  if (all.some((t) => HTML_COMMENT.test(t))) return "it contains an HTML comment";
+  if (all.some((t) => HTML_ENTITY.test(t))) return "it contains an HTML entity";
+  if (BACKSLASH_IN_WORD.test(unmarked)) return "it has a backslash inside a word";
+  return null;
 }
 
 /** Claim and banned-wording checks on one piece of text. Null when clean. Throws if the brand rules cannot be read. */
 export async function wordingProblem(text: string, brand: BrandConstitution): Promise<string | null> {
+  const disguise = disguiseProblem(text);
+  if (disguise) return disguise;
   const { unmarked, all } = readings(text);
   if (mixesScripts(unmarked)) return "it mixes Latin with Cyrillic or Greek letters inside a word";
   for (const t of all) {
@@ -304,6 +325,7 @@ export async function contentProblem(draft: Pick<HqIntakeDraft, "type" | "text" 
 /** The owner's edit of a signed-intake draft reruns the intake's own text checks (api/approvals.ts). Null when it may be saved. */
 export async function hqEditProblem(client: SupabaseClient, isXPost: boolean, text: string): Promise<string | null> {
   if (UNSTORABLE.test(text)) return "it contains a character that cannot be stored";
+  if (CONTROL_OR_BLANK.test(text)) return `it contains ${CONTROL_REASON}`;
   if (isXPost && (text.length < 20 || text.length > 2000)) return "an HQ X post must be 20-2000 characters";
   const brand = new BrandConstitution(new SupabaseBrandConstitutionRepository(client));
   return contentProblem({ type: isXPost ? "x_post" : "article", text, imageBrief: null }, brand);
@@ -483,9 +505,9 @@ async function countReceipts(client: SupabaseClient, since: Date, type?: HqIntak
 async function nearCopy(client: SupabaseClient, text: string, key: string, now: Date): Promise<HqIntakeResult | null> {
   const { data, error } = await client.from(HQ_INTAKE_RECEIPTS_TABLE).select("idempotency_key, x_text").eq("intake_type", "x_post").eq("status", "pending").limit(100);
   if (error) throw new Error("pending receipt lookup failed");
-  const rival = ((data ?? []) as Array<{ idempotency_key: string; x_text: string }>).some((r) => r.idempotency_key !== key && wordOverlap(plain(text), plain(r.x_text)) >= HQ_REPEAT_OVERLAP);
+  const rival = ((data ?? []) as Array<{ idempotency_key: string; x_text: string }>).some((r) => r.idempotency_key !== key && repeatOverlap(text, r.x_text) >= HQ_REPEAT_OVERLAP);
   if (rival) return refuse(503, "a very similar post is being received; retry later");
-  const closeTo = await findCloseDraft(client, plain(text), now, { failClosed: true, includeApproved: true });
+  const closeTo = await findCloseDraft(client, text, now, { failClosed: true, includeApproved: true });
   return closeTo ? refuse(409, `duplicate: too close to ${closeTo}`) : null;
 }
 

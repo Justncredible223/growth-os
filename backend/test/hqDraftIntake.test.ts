@@ -7,6 +7,7 @@ import {
   hqDraftIntakeSwitchedOn,
   hqIntakeSecrets,
   contentKey,
+  hqEditProblem,
   isHqTypedAssetType,
   HQ_INTAKE_PENDING_LEASE_MS,
   type HqIntakeOptions,
@@ -691,6 +692,98 @@ describe("review findings 95b9b2d", () => {
     expect(db.rows("hq_intake_receipts")).toHaveLength(1);
     db.rows("campaigns")[0]!.decided_at = at(-31 * DAY).toISOString();
     expect((await call(post(`${TOPICS[1]} Today.`, 3))).status).toBe(201);
+  });
+});
+
+describe("re-review findings e999d63", () => {
+  const post = (text: string, n = 1) => xBody(n, { text });
+  const article = (text: string, n = 1) => envelope(n, "article", text);
+  const refused = async (raw: string, message: RegExp) => {
+    const out = await call(raw);
+    expect(out.status, JSON.stringify(out.body)).toBe(422);
+    expect(out.body.error).toMatch(message);
+    expect(db.touched.size).toBe(0);
+  };
+
+  it.each(["\u2010", "\u2011", "\u2212", "\u2012", "\u2013", "\u2014", "\u2015", "\u2043", "\uFE63", "\uFF0D"])("M1: a claim written with the hyphen look-alike %j is refused", async (dash) => {
+    await refused(article(`This journal gives every futures trader a real${dash}time view.`), /real-time/);
+    await refused(article(`Connecting an account here is read${dash}only for every trader.`), /read-only/);
+    await refused(post(`This journal gives every futures trader a real${dash}time view.`), /dash|real-time/);
+  });
+
+  it.each(["\u0001", "\u0008", "\u000B", "\u000C", "\u001B", "\u007F", "\u0085", "\u009F", "\u2800"])("M2: refuses %j in any intake text", async (ch) => {
+    const text = `A weekly review of imported${ch}trades with notes.`;
+    await refused(article(text), /control character or a blank braille/);
+    await refused(post(text), /control character or a blank braille/);
+    await refused(xBody(1, { imageBrief: `import screen${ch}with sample data` }), /control character or a blank braille/);
+  });
+
+  it("M2: keeps tab, newline and return, and holds an owner edit to the same rule", async () => {
+    expect((await call(article("A weekly review\r\n\tof imported trades with notes."))).status).toBe(201);
+    expect(await hqEditProblem(db.client, false, "A rewrite with a blank\u2800pattern inside it.")).toMatch(/blank braille/);
+    expect(await hqEditProblem(db.client, false, "A rewrite\r\n\twith ordinary line breaks inside it.")).toBeNull();
+  });
+
+  it.each(["\u200B", "\u200D", "\u00AD", "\u2063", "\uFE0F", "\u034F", "\u{E0061}", "\u200E"])("M3: refuses %j between Latin letters or digits", async (ch) => {
+    await refused(article(`A weekly rev${ch}iew of imported trades with notes.`), /invisible character inside a word/);
+    await refused(article(`A weekly review of 1${ch}0 imported trades with notes.`), /invisible character inside a word/);
+    await refused(article(`A weekly rev*${ch}*iew of imported trades with notes.`), /invisible character inside a word/);
+    await refused(xBody(1, { imageBrief: `import scr${ch}een with sample data` }), /imageBrief refused: it has an invisible/);
+  });
+
+  it("M3: keeps emoji joiners, variation selectors, keycaps and flags", async () => {
+    const text = "Weekly review \u{1F468}\u200D\u{1F469}\u200D\u{1F467} of trades \u2764\uFE0F step 1\uFE0F\u20E32\uFE0F\u20E3 done \u{1F3F4}\u{E0067}\u{E0062}\u{E007F} ok.";
+    expect((await call(article(text))).status).toBe(201);
+  });
+
+  const EXISTING = [
+    ["soft hyphens", TOPICS[2]!.replace(/(\w{2})(\w{2})/g, "$1\u00AD$2")],
+    ["fullwidth letters", TOPICS[2]!.replace(/[a-z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xfee0))],
+    ["invisible characters as spaces", TOPICS[2]!.replace(/ /g, "\u2063")],
+    ["emphasis inside words", TOPICS[2]!.replace(/(\w{2})(\w{2})/g, "$1**$2")],
+  ];
+
+  it.each(EXISTING)("M4: a recent post stored with %s still counts as the same post", async (_name, stored) => {
+    db.rows("x_own_posts").push({ text: stored, created_at: at(-DAY).toISOString() });
+    expect(await call(post(TOPICS[2]!))).toEqual({ status: 409, body: { error: "duplicate: too close to a post from the last 30 days" } });
+  });
+
+  it.each(["in_review", "approved"])("M4: an existing %s draft is normalised before the comparison", async (status) => {
+    db.rows("campaigns").push({ id: "old", status, decided_at: status === "approved" ? at(-DAY).toISOString() : null });
+    db.rows("campaign_assets").push({ id: "old-asset", campaign_id: "old", asset_type: "x_feed_post", stage: status === "approved" ? "approved" : "ready_for_owner" });
+    db.rows("content_versions").push({ id: "old-version", campaign_asset_id: "old-asset", version: 1, body: EXISTING[0]![1], metadata: {} });
+    expect((await call(post(TOPICS[2]!))).status).toBe(409);
+  });
+
+  it.each([
+    "The 5 \u00B5s timestamp gap shows up in the fill log each week.",
+    "Compare \u0394x with \u03A3pnl across the week of imported trades.",
+    "Track \u03B2adj, \u03B8day, \u03C0r and \u03C3x for each tagged setup weekly.",
+    "The \u03BCm, \u0394P and 2\u03C3 columns summarise each imported week.",
+  ])("L5: keeps an ordinary formula: %s", async (text) => {
+    expect((await call(article(text))).status).toBe(201);
+  });
+
+  it.each(["j\u03BFurnal", "rev\u03B9ew", "\u0391ccount", "\u03BDote", "guar\u0430ntee"])("L5: still refuses the look-alike in %s", async (word) => {
+    await refused(article(`A weekly ${word} of imported trades with notes.`), /mixes Latin/);
+  });
+
+  it.each([
+    ["an HTML comment", "This journal is guaran<!-- x -->teed to help every futures trader.", /HTML comment/],
+    ["a lone comment opener", "A weekly review of imported trades <!-- with notes.", /HTML comment/],
+    ["a named entity", "This journal is guaran&shy;teed to help every futures trader.", /HTML entity/],
+    ["a decimal entity", "This journal is guaran&#8203;teed to help every futures trader.", /HTML entity/],
+    ["a hex entity without a semicolon", "This journal is guaran&#x200B teed to help every futures trader.", /HTML entity/],
+    ["a backslash in a word", "This journal is guaran\\teed to help every futures trader.", /backslash inside a word/],
+    ["an escaped markdown marker", "This journal is guar\\*\\*anteed to help every futures trader.", /backslash inside a word/],
+    ["an escaped hyphen", "This journal gives a real\\-time view to every futures trader.", /backslash inside a word/],
+  ])("L6: refuses %s", async (_name, text, message) => {
+    await refused(article(text), message);
+    await refused(post(text), /refused|dash|link/);
+  });
+
+  it("L6: keeps ampersands and a backslash that is not inside a word", async () => {
+    expect((await call(article("Q&A on P&L; risk & reward, AT&T fills, and a lone \\ mark."))).status).toBe(201);
   });
 });
 
