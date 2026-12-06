@@ -242,15 +242,22 @@ const EXTRA_CLAIM_RULES: Array<[RegExp, string]> = [
 function readings(text: string): { unmarked: string; all: string[] } {
   const joined = plain(text);
   const unmarked = joined.replace(EMPHASIS, "");
-  return { unmarked, all: [...new Set([joined, unmarked, plain(text, " ")])] };
+  // A backslash can hide a letter from a phrase ("gua\\ranteed"), so each reading is also taken without them.
+  const bare = (t: string) => t.replace(/\\/g, "");
+  return { unmarked, all: [...new Set([joined, unmarked, plain(text, " "), bare(joined), bare(unmarked)])] };
 }
 
-/** Greek letters used in ordinary formulas that do not pass for Latin ones (NFKC has already turned the micro sign into mu). */
-const FORMULA_GREEK = /[\u0394\u03A0\u03A3\u03A6\u03A9\u03B2\u03B8\u03BB\u03BC\u03C0\u03C3\u03C6]/gu;
+/**
+ * Greek letters used in formulas (NFKC has already turned the micro sign into mu): all but the ones that are Latin letters in another
+ * font (Alpha, Beta, Epsilon, Eta, Iota, Kappa, Mu, Nu, Omicron, Rho, Tau, Upsilon, Chi and lowercase epsilon, iota, kappa, omicron,
+ * upsilon, chi). Only let through inside a short word (a symbol, a unit), never a long one.
+ */
+const FORMULA_GREEK = /[\u0393\u0394\u0398\u039B\u039E\u03A0\u03A3\u03A6\u03A8\u03A9\u03B1\u03B2\u03B3\u03B4\u03B6\u03B7\u03B8\u03BB\u03BC\u03BD\u03BE\u03C0\u03C1\u03C2\u03C3\u03C4\u03C6\u03C8\u03C9]/gu;
+const FORMULA_WORD_MAX = 5;
 
 /** A Cyrillic or Greek lookalike inside a Latin word. Whole words in one script, and formula letters, are left alone. */
 function mixesScripts(text: string): boolean {
-  return (text.match(/[\p{L}\p{M}]+/gu) ?? []).some((w) => /\p{Script=Latin}/u.test(w) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(w.replace(FORMULA_GREEK, "")));
+  return (text.match(/[\p{L}\p{M}]+/gu) ?? []).some((w) => /\p{Script=Latin}/u.test(w) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(w.length <= FORMULA_WORD_MAX ? w.replace(FORMULA_GREEK, "") : w));
 }
 
 /**
@@ -258,9 +265,10 @@ function mixesScripts(text: string): boolean {
  */
 const HIDDEN_IN_WORD = /[\p{Script=Latin}\p{Nd}]\p{M}*[\p{Cf}\p{Default_Ignorable_Code_Point}]+[\p{Script=Latin}\p{Nd}]/u;
 const HTML_COMMENT = /<!--/;
-const HTML_ENTITY = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]{1,31};)/i;
-/** A backslash, with or without the punctuation it escapes, inside a word. */
-const BACKSLASH_IN_WORD = /[\p{L}\p{N}]\p{M}*(?:\\[-.'"]*)+[\p{L}\p{N}]/u;
+/** Numeric and named entities, and the ones a browser also reads without the semicolon (the Latin-1 set, amp, lt, gt, quot). */
+const HTML_ENTITY = /&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]{1,31};|(?:nbsp|iexcl|cent|pound|curren|yen|brvbar|sect|uml|copy|ordf|laquo|not|shy|reg|macr|deg|plusmn|sup[123]|acute|micro|para|middot|cedil|ordm|raquo|frac1[24]|frac34|iquest|amp|lt|gt|quot))/i;
+/** A backslash that escapes punctuation other than an underscore, between two parts of a word. Paths and "\\d" are fine. */
+const BACKSLASH_IN_WORD = /[\p{L}\p{N}]\p{M}*\\+(?!_)[\p{P}\p{S}]+[\p{L}\p{N}]/u;
 
 /** Markup and hidden characters that change how a text reads once it is pasted or rendered. */
 function disguiseProblem(text: string): string | null {
@@ -269,7 +277,7 @@ function disguiseProblem(text: string): string | null {
   const { unmarked, all } = readings(text);
   if (all.some((t) => HTML_COMMENT.test(t))) return "it contains an HTML comment";
   if (all.some((t) => HTML_ENTITY.test(t))) return "it contains an HTML entity";
-  if (BACKSLASH_IN_WORD.test(unmarked)) return "it has a backslash inside a word";
+  if (all.some((t) => BACKSLASH_IN_WORD.test(t))) return "it has a backslash inside a word";
   return null;
 }
 
@@ -291,6 +299,8 @@ export async function wordingProblem(text: string, brand: BrandConstitution): Pr
 
 /** The link, dash, label and note rules of an X post, on the text as sent and on every reading of it. */
 function xShapeProblem(text: string): string | null {
+  // Every long dash the hyphen mapping would hide: figure, horizontal bar, two- and three-em, and the presentation forms.
+  if ([text, text.normalize("NFKC")].some((t) => /[\u2012-\u2015\u2E3A\u2E3B\uFE31\uFE32\uFE58]/.test(t))) return "text must not contain a link or a dash";
   for (const reading of [text, ...readings(text).all]) {
     // Ideographic full stops read as dots in a web address.
     if (/[–—]/.test(reading) || [reading, reading.replace(/[。｡]/g, ".")].some((t) => HQ_LINK.test(t) || containsLink(t))) return "text must not contain a link or a dash";

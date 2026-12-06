@@ -764,7 +764,7 @@ describe("re-review findings e999d63", () => {
     expect((await call(article(text))).status).toBe(201);
   });
 
-  it.each(["j\u03BFurnal", "rev\u03B9ew", "\u0391ccount", "\u03BDote", "guar\u0430ntee"])("L5: still refuses the look-alike in %s", async (word) => {
+  it.each(["j\u03BFurnal", "rev\u03B9ew", "\u0391ccount", "\u03B5ntry", "guar\u0430ntee"])("L5: still refuses the look-alike in %s", async (word) => {
     await refused(article(`A weekly ${word} of imported trades with notes.`), /mixes Latin/);
   });
 
@@ -774,12 +774,54 @@ describe("re-review findings e999d63", () => {
     ["a named entity", "This journal is guaran&shy;teed to help every futures trader.", /HTML entity/],
     ["a decimal entity", "This journal is guaran&#8203;teed to help every futures trader.", /HTML entity/],
     ["a hex entity without a semicolon", "This journal is guaran&#x200B teed to help every futures trader.", /HTML entity/],
-    ["a backslash in a word", "This journal is guaran\\teed to help every futures trader.", /backslash inside a word/],
+    ["a claim split by a backslash before a letter", "This journal is guaran\\teed to help every futures trader.", /guarantee/],
     ["an escaped markdown marker", "This journal is guar\\*\\*anteed to help every futures trader.", /backslash inside a word/],
     ["an escaped hyphen", "This journal gives a real\\-time view to every futures trader.", /backslash inside a word/],
   ])("L6: refuses %s", async (_name, text, message) => {
     await refused(article(text), message);
     await refused(post(text), /refused|dash|link/);
+  });
+
+  it.each(["\u2012", "\u2015", "\u2E3A", "\u2E3B", "\uFE31", "\uFE32", "\uFE58"])("R1: an X post refuses the long dash %j", async (dash) => {
+    await refused(post(`Review your closed trades each week ${dash} it adds up over a month.`), /dash/);
+    await refused(post(`Review your closed trades each week${dash}it adds up over a month.`), /dash/);
+  });
+
+  it.each(["g\u03BCaranteed", "g\u03C3aranteed", "\u03B1utomatic", "gu\u03B1ranteed", "\u03C1roven to help"])("R2: a long word with a Greek letter is refused: %s", async (word) => {
+    await refused(article(`This journal is ${word} for every futures trader.`), /mixes Latin/);
+  });
+
+  it.each([
+    "Name the \u0393 and \u0398 and \u039B terms, then \u03B4x, \u03B3y, \u03B6n, \u03BEk, \u03C8t and \u03C9n in each weekly note.",
+    "Rows \u03B7 and \u03C1 and \u03B1 and \u03BD and \u03C4 label each column of the weekly sheet.",
+    "Plot \u03A8 against \u03A9 and \u03B1\u03B2 for each imported week.",
+  ])("R4: keeps wider formula letters in short words: %s", async (text) => {
+    expect((await call(article(text))).status).toBe(201);
+  });
+
+  it.each([
+    "Open C:\\Users\\me\\trades.csv and import the weekly file today.",
+    "Match the pattern \\d+ against each imported row in the weekly sheet.",
+    "Name the columns snake\\_case and keep one row per trade each week.",
+  ])("R3: keeps a backslash that does not escape punctuation: %s", async (text) => {
+    expect((await call(article(text))).status).toBe(201);
+  });
+
+  it.each([
+    "This journal is gua\\ranteed to help every futures trader.",
+    "This journal gives a real\\time view to every futures trader.",
+    "This journal is guar\\_anteed to help every futures trader.",
+  ])("R3: a claim split by a backslash is still caught as a claim: %s", async (text) => {
+    await refused(article(text), /guarantee|real-time/);
+  });
+
+  it.each(["&shy", "&amp", "&nbsp", "&lt", "&gt", "&quot", "&copy", "&reg"])("R5: refuses the legacy entity %s without a semicolon", async (entity) => {
+    await refused(article(`This journal is guaran${entity}teed to help every futures trader.`), /HTML entity/);
+    await refused(article(`Weekly review of imported trades ${entity} with notes.`), /HTML entity/);
+  });
+
+  it("R5: keeps ordinary ampersands", async () => {
+    expect((await call(article("Q&A, R&D, S&P500 and AT&T fills in the weekly review of trades."))).status).toBe(201);
   });
 
   it("L6: keeps ampersands and a backslash that is not inside a word", async () => {
