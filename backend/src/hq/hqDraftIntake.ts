@@ -155,8 +155,12 @@ export type HqIntakeParse = { ok: true; draft: HqIntakeRequest } | ({ ok: false 
 
 const HQ_ID = /^hq-\d{1,15}$/;
 const ISO_ANY = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,9})?)?(Z|[+-]\d\d:\d\d)$/;
-/** The link and dash rules HQ's own sender applies to an X post (handoff.mjs postOk), on top of ours. */
-const HQ_LINK = /https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|io|co|net|org|app|dev)\b/i;
+/**
+ * The link rule for an X post, on top of ours: HQ's own (handoff.mjs postOk) plus more endings and any domain.tld/path. Stricter than HQ's.
+ */
+const HQ_LINK = /https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|io|co|net|org|app|dev|ai|me|gg|ly|xyz)\b|\b[a-z0-9-]+\.[a-z]{2,24}\/\S/i;
+/** NUL and unpaired surrogates: the database cannot store them. */
+const UNSTORABLE = /[\u0000\p{Surrogate}]/u;
 /** Hooks, reply ideas and notes are HQ suggestions; their labels inside a post mean they came along. */
 const SUGGESTION_LABEL = /^[\s*#_>-]*(?:hook|reply angles?|reply ideas?|image brief|notes for the owner)\b[\s*_]*:/im;
 
@@ -171,11 +175,16 @@ function exactKeys(v: unknown, keys: string[]): v is Record<string, unknown> {
 export function parseHqIntakeBody(rawBody: string): HqIntakeParse {
   const bad = (error: string, status = 400): HqIntakeParse => ({ ok: false, status, error });
   let b: unknown;
+  let unstorable = false;
   try {
-    b = JSON.parse(rawBody);
+    b = JSON.parse(rawBody, (name, value) => {
+      if (UNSTORABLE.test(name) || (typeof value === "string" && UNSTORABLE.test(value))) unstorable = true;
+      return value;
+    });
   } catch {
     return bad("the body is not JSON");
   }
+  if (unstorable) return bad("the body contains a NUL character or an unpaired surrogate", 422);
   if (!isObject(b)) return bad("the body must be a JSON object");
   const hasApproval = Object.prototype.hasOwnProperty.call(b, "approval");
   if (hasApproval && Object.keys(b).at(-1) !== "approval") return bad("approval must be the last field", 422);
@@ -221,42 +230,93 @@ const EXTRA_CLAIM_RULES: Array<[RegExp, string]> = [
   [/\byou should (buy|sell|take|enter|short|long)\b|\bprice target\b|\bwill (go|move) (up|down)\b/i, "gives trading advice or a prediction"],
 ];
 
-/** Lookalikes, invisible characters and curly quotes must not hide a phrase. */
-const normalise = (t: string) =>
-  t.normalize("NFKC").replace(/[\u200B-\u200F\u2060\uFEFF\u00AD]/g, "").replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"');
+/** Characters that show as nothing: format characters (zero-width, direction marks, tags) and the other default-ignorables. */
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+/** Markdown emphasis and code markers, which can sit inside a word without breaking how it reads. */
+const EMPHASIS = /[*_~`]/g;
+
+/** NFKC, invisible characters replaced by [gap], curly quotes made plain. */
+const plain = (t: string, gap = "") =>
+  t.normalize("NFKC").replace(INVISIBLE, gap).normalize("NFKC").replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+
+/**
+ * The readings of a text the checks must all pass, so nothing hides a phrase: invisible characters removed, the same without emphasis
+ * markers, and invisible characters read as spaces. A hit in any one refuses.
+ */
+function readings(text: string): { unmarked: string; all: string[] } {
+  const joined = plain(text);
+  const unmarked = joined.replace(EMPHASIS, "");
+  return { unmarked, all: [...new Set([joined, unmarked, plain(text, " ")])] };
+}
+
+/** A Cyrillic or Greek lookalike inside a Latin word. Whole words in one script are left alone. */
+function mixesScripts(text: string): boolean {
+  return (text.match(/[\p{L}\p{M}]+/gu) ?? []).some((w) => /\p{Script=Latin}/u.test(w) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(w));
+}
 
 /** Claim and banned-wording checks on one piece of text. Null when clean. Throws if the brand rules cannot be read. */
 export async function wordingProblem(text: string, brand: BrandConstitution): Promise<string | null> {
-  const t = normalise(text);
-  const shared = containsUnverifiedClaim(t) ?? containsFalseGiveawayClaim(t) ?? containsOwnPostImpersonationClaim(t) ?? containsBannedGenericPhrase(t);
-  const reason = shared?.reason ?? EXTRA_CLAIM_RULES.find(([re]) => re.test(t))?.[1];
-  if (reason) return `it ${reason}`;
-  const vocabulary = await brand.checkVocabulary(t);
-  return vocabulary.length > 0 ? `banned wording "${vocabulary[0]!.matchedPhrase}"` : null;
+  const { unmarked, all } = readings(text);
+  if (mixesScripts(unmarked)) return "it mixes Latin with Cyrillic or Greek letters inside a word";
+  for (const t of all) {
+    const shared = containsUnverifiedClaim(t) ?? containsFalseGiveawayClaim(t) ?? containsOwnPostImpersonationClaim(t) ?? containsBannedGenericPhrase(t);
+    const reason = shared?.reason ?? EXTRA_CLAIM_RULES.find(([re]) => re.test(t))?.[1];
+    if (reason) return `it ${reason}`;
+    const vocabulary = await brand.checkVocabulary(t);
+    if (vocabulary.length > 0) return `banned wording "${vocabulary[0]!.matchedPhrase}"`;
+  }
+  return null;
 }
 
-/** The owner's edit of a typed HQ draft passes the same checks as a new one (api/approvals.ts). */
-export function hqTypedEditProblem(client: SupabaseClient, text: string): Promise<string | null> {
-  return wordingProblem(text, new BrandConstitution(new SupabaseBrandConstitutionRepository(client)));
+/** The link, dash, label and note rules of an X post, on the text as sent and on every reading of it. */
+function xShapeProblem(text: string): string | null {
+  for (const reading of [text, ...readings(text).all]) {
+    // Ideographic full stops read as dots in a web address.
+    if (/[–—]/.test(reading) || [reading, reading.replace(/[。｡]/g, ".")].some((t) => HQ_LINK.test(t) || containsLink(t))) return "text must not contain a link or a dash";
+    if (SUGGESTION_LABEL.test(reading)) return "text carries a hook, reply idea or note section; only the post itself is accepted";
+    const problem = xPostTextProblem(reading) ?? findDraftingNote(reading) ?? dashProblem(reading)?.reason;
+    if (problem) return `text refused: ${problem}`;
+  }
+  return null;
 }
 
 /** Claim and banned-wording checks on every field the owner could publish from. Null when clean. Throws if the brand rules cannot be read. */
-export async function contentProblem(draft: HqIntakeDraft, brand: BrandConstitution): Promise<string | null> {
+export async function contentProblem(draft: Pick<HqIntakeDraft, "type" | "text" | "imageBrief">, brand: BrandConstitution): Promise<string | null> {
   const fields: Array<[string, string]> = [["text", draft.text]];
   if (draft.imageBrief) fields.push(["imageBrief", draft.imageBrief]);
   if (draft.type === "x_post") {
-    if (/[\u2013\u2014]/.test(draft.text) || HQ_LINK.test(draft.text) || containsLink(draft.text)) return "text must not contain a link or a dash";
-    if (SUGGESTION_LABEL.test(draft.text)) return "text carries a hook, reply idea or note section; only the post itself is accepted";
-    const problem = xPostTextProblem(draft.text) ?? findDraftingNote(draft.text);
-    if (problem) return `text refused: ${problem}`;
+    const problem = xShapeProblem(draft.text);
+    if (problem) return problem;
+  } else {
+    // The app holds Approve and Share on a writer's note in any draft, so one is refused here, before it takes a weekly place.
+    for (const reading of [draft.text, ...readings(draft.text).all]) {
+      const note = findDraftingNote(reading);
+      if (note) return `text refused: it contains ${note}`;
+    }
   }
   for (const [name, value] of fields) {
-    const dash = draft.type === "x_post" && name === "text" ? dashProblem(normalise(value)) : null;
-    if (dash) return `${name} refused: it ${dash.reason}`;
     const problem = await wordingProblem(value, brand);
     if (problem) return `${name} refused: ${problem}`;
   }
   return null;
+}
+
+/** The owner's edit of a signed-intake draft reruns the intake's own text checks (api/approvals.ts). Null when it may be saved. */
+export async function hqEditProblem(client: SupabaseClient, isXPost: boolean, text: string): Promise<string | null> {
+  if (UNSTORABLE.test(text)) return "it contains a character that cannot be stored";
+  if (isXPost && (text.length < 20 || text.length > 2000)) return "an HQ X post must be 20-2000 characters";
+  const brand = new BrandConstitution(new SupabaseBrandConstitutionRepository(client));
+  return contentProblem({ type: isXPost ? "x_post" : "article", text, imageBrief: null }, brand);
+}
+
+/**
+ * What an owner-edited version keeps of a signed-intake draft's metadata. HQ's approval, verdict and reason covered version 1 only, so
+ * they are not carried onto text HQ never saw. The app shows the two replacement lines in its HQ note.
+ */
+export function hqMetadataAfterOwnerEdit(metadata: Record<string, unknown>): Record<string, unknown> {
+  if (!metadata.hqIntake) return metadata;
+  const { hqAttestation: _attestation, verdict: _verdict, deskReason: _reason, revisionCount: _count, ...rest } = metadata;
+  return { ...rest, verdict: "not run on your edit", revisionCount: 0, deskReason: "Edited by you. HQ's record covered the first version only." };
 }
 
 export const HQ_ATTESTATION_NOTE = "HQ records an approval from Claude, ChatGPT and Gemini (HQ attestation, not independent proof).";
@@ -331,7 +391,7 @@ export function verifyApprovalProof(approval: unknown, payload: string, secrets:
 
 /** Case, spacing and punctuation differences are the same content (HQ's postKey). */
 export function contentKey(text: string): string {
-  return sha256(text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim());
+  return sha256(plain(text).toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim());
 }
 
 export type HqIntakeResult = { status: number; body: Record<string, unknown> };
@@ -423,9 +483,9 @@ async function countReceipts(client: SupabaseClient, since: Date, type?: HqIntak
 async function nearCopy(client: SupabaseClient, text: string, key: string, now: Date): Promise<HqIntakeResult | null> {
   const { data, error } = await client.from(HQ_INTAKE_RECEIPTS_TABLE).select("idempotency_key, x_text").eq("intake_type", "x_post").eq("status", "pending").limit(100);
   if (error) throw new Error("pending receipt lookup failed");
-  const rival = ((data ?? []) as Array<{ idempotency_key: string; x_text: string }>).some((r) => r.idempotency_key !== key && wordOverlap(text, r.x_text) >= HQ_REPEAT_OVERLAP);
+  const rival = ((data ?? []) as Array<{ idempotency_key: string; x_text: string }>).some((r) => r.idempotency_key !== key && wordOverlap(plain(text), plain(r.x_text)) >= HQ_REPEAT_OVERLAP);
   if (rival) return refuse(503, "a very similar post is being received; retry later");
-  const closeTo = await findCloseDraft(client, text, now, { failClosed: true });
+  const closeTo = await findCloseDraft(client, plain(text), now, { failClosed: true, includeApproved: true });
   return closeTo ? refuse(409, `duplicate: too close to ${closeTo}`) : null;
 }
 

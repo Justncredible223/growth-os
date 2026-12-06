@@ -232,7 +232,7 @@ export const HQ_REPEAT_OVERLAP = REPEAT_OVERLAP;
  * "a draft waiting in Approvals" / "a post from the last 30 days", or null when the text is new enough. Best effort: a failed read admits,
  * unless failClosed (the typed intake, hqDraftIntake.ts), where it throws.
  */
-export async function findCloseDraft(client: SupabaseClient, text: string, now: Date, options: { failClosed?: boolean } = {}): Promise<string | null> {
+export async function findCloseDraft(client: SupabaseClient, text: string, now: Date, options: { failClosed?: boolean; includeApproved?: boolean } = {}): Promise<string | null> {
   try {
     const { data: waiting, error: waitingError } = await client
       .from("campaign_assets")
@@ -250,6 +250,22 @@ export async function findCloseDraft(client: SupabaseClient, text: string, now: 
     if (options.failClosed && (waitingError || postsError)) throw new Error("duplicate lookup failed");
     for (const p of (posts ?? []) as Array<{ text: string }>) {
       if (wordOverlap(text, p.text) >= HQ_REPEAT_OVERLAP) return "a post from the last 30 days";
+    }
+    if (options.includeApproved) {
+      // Approved in the last 30 days: waiting for the owner to post it (or posted and not yet read back from X). Read after the waiting
+      // list, so a draft approved between the two reads is still seen.
+      const { data: approved, error: approvedError } = await client
+        .from("campaign_assets")
+        .select("id, campaigns!inner(status, decided_at), content_versions(body, version)")
+        .eq("asset_type", X_FEED_POST_ASSET_TYPE)
+        .eq("campaigns.status", "approved")
+        .gte("campaigns.decided_at", since)
+        .limit(200);
+      if (options.failClosed && approvedError) throw new Error("duplicate lookup failed");
+      for (const asset of (approved ?? []) as Array<{ content_versions: Array<{ body: string; version: number }> | null }>) {
+        const latest = [...(asset.content_versions ?? [])].sort((x, y) => y.version - x.version)[0];
+        if (latest && wordOverlap(text, latest.body) >= HQ_REPEAT_OVERLAP) return "a draft approved in the last 30 days";
+      }
     }
   } catch (err) {
     if (options.failClosed) throw err;

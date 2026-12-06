@@ -6,6 +6,7 @@ import {
   handleHqDraftIntake,
   hqDraftIntakeSwitchedOn,
   hqIntakeSecrets,
+  contentKey,
   isHqTypedAssetType,
   HQ_INTAKE_PENDING_LEASE_MS,
   type HqIntakeOptions,
@@ -121,7 +122,7 @@ function memoryDb() {
           return q;
         },
         gte(column: string, v: string) {
-          tests.push((r) => r[column] >= v);
+          tests.push((r) => (column.startsWith("campaigns.") ? r.campaigns?.[column.slice(10)] : r[column]) >= v);
           return q;
         },
         order: () => q,
@@ -561,6 +562,135 @@ describe("hq draft intake: approval, claims and shape", () => {
   ])("refuses %s", async (_name, raw) => {
     expect((await call(raw)).status).toBe(422);
     expect(db.touched.size).toBe(0);
+  });
+});
+
+describe("review findings 95b9b2d", () => {
+  const post = (text: string, n = 1) => xBody(n, { text });
+  const article = (text: string, n = 1) => envelope(n, "article", text);
+  const refused = async (raw: string, message?: RegExp) => {
+    const out = await call(raw);
+    expect(out.status, JSON.stringify(out.body)).toBe(422);
+    if (message) expect(out.body.error).toMatch(message);
+    expect(db.touched.size).toBe(0);
+  };
+
+  it.each([
+    ["an invisible separator", "This journal is guaran⁣teed to help every futures trader."],
+    ["a grapheme joiner", "This journal is guaran͏teed to help every futures trader."],
+    ["a direction override", "This journal is guaran‭teed to help every futures trader."],
+    ["a tag character", "This journal is guaran\u{E0061}teed to help every futures trader."],
+    ["an invisible character in place of a space", "Open your journal today and act⁣now before Monday."],
+    ["emphasis inside a word", "This journal is guar**ant**eed to help every futures trader."],
+    ["underscores and code marks inside a word", "This journal is gu_ar_an`te`ed to help every futures trader."],
+    ["underscores between claim words", "Banner idea for the week: guaranteed_ funding for everyone."],
+    ["a Cyrillic lookalike", "This journal is guarаnteed to help every futures trader."],
+    ["a Greek lookalike", "Review every closed trade in your jοurnal each weekend."],
+  ])("1: refuses a claim hidden by %s", async (_name, text) => {
+    await refused(article(text));
+    await refused(post(text));
+  });
+
+  it("1: leaves a whole word in another script alone", async () => {
+    expect((await call(article("Weekly notes on imported trades. Обзор недели. Εβδομάδα."))).status).toBe(201);
+  });
+
+  it.each([
+    "A weekly review of imported trades.\nNote: tighten the second paragraph.",
+    "Open on the dashboard, then [insert chart here] and talk through it.",
+    "Review your imported trades each weekend. Word count: 8",
+  ])("2: refuses a typed draft carrying a writer's note, using no weekly place: %s", async (text) => {
+    await refused(envelope(1, "video_package", text), /text refused: it contains/);
+  });
+
+  it.each([
+    "Read the weekly review at fillbook​hq.com before Monday.",
+    "Read the weekly review at fillbookhq．com before Monday.",
+    "Read the weekly review at fillbookhq。com before Monday.",
+    "Read the weekly review at fillbookhq⁣.⁣com before Monday.",
+    "Read the weekly review at journal.ai before Monday.",
+    "Read the weekly review at about.me before Monday.",
+    "Join the weekly review at t.me/fillbookchat before Monday.",
+    "Join the weekly review at discord.gg before Monday.",
+    "Read the weekly review at bit.ly before Monday.",
+    "Read the weekly review at trades.xyz before Monday.",
+    "Read the weekly review at example.shop/review before Monday.",
+    "Review your trades every week ⁣--⁣ it adds up over a month.",
+  ])("3: refuses an X post with a disguised or newer link: %s", async (text) => {
+    await refused(post(text));
+  });
+
+  const edit = async (text: string) => {
+    vi.stubEnv("APP_API_TOKEN", "app-token-for-tests");
+    const { res, out } = response();
+    await approvalsHandler({ method: "POST", query: {}, headers: { authorization: "Bearer app-token-for-tests" }, body: { campaignAssetId: assets()[0]!.id, action: "edit", text } } as any, res);
+    return out;
+  };
+
+  it.each([
+    ["x_post", () => xBody(1)],
+    ["article", () => envelope(1, "article")],
+  ])("4: an owner edit of a %s drops HQ's attestation, verdict and reason", async (_type, raw) => {
+    expect((await call(raw())).status).toBe(201);
+    for (const text of ["My own rewrite about reviewing closed trades on Sunday.", "A second rewrite about tagging setups before the open."]) {
+      expect((await edit(text)).status).toBe(200);
+      const latest = db.rows("content_versions").at(-1)!.metadata;
+      expect(latest).toMatchObject({ source: "hq_handoff", ownerEdited: true, verdict: "not run on your edit", revisionCount: 0, deskReason: "Edited by you. HQ's record covered the first version only." });
+      expect(latest.hqAttestation).toBeUndefined();
+    }
+    expect(db.rows("content_versions")[0]!.metadata.hqAttestation.attestation).toBe("hq"); // version 1 keeps its record
+  });
+
+  it("5: an owner edit of a signed X post passes the same checks as intake", async () => {
+    expect((await call(xBody(1))).status).toBe(201);
+    for (const text of [
+      "Read the weekly review at journal.ai before Monday.",
+      "Close the week by asking readers to sign up today.", // brand vocabulary
+      "Get the 50% off offer before the weekend review ends.",
+      "Review the week, then act⁣now on the tagged setups.",
+      "Fillbook works with any broker you already use.",
+      "Too short.",
+      "Review the closed trades. ".repeat(80), // over 2000
+      "A rewrite with a NUL \u0000 character inside it.",
+    ]) {
+      expect((await edit(text)).status, text.slice(0, 60)).toBe(422);
+    }
+    expect(db.rows("content_versions")).toHaveLength(1);
+    db.fail.add("content_versions.select");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect((await edit("My own rewrite about reviewing closed trades on Sunday.")).status).toBe(500);
+    expect(db.rows("content_versions")).toHaveLength(1);
+  });
+
+  it.each([
+    ["NUL in a typed body", () => article("A weekly review of imported trades \u0000 with notes.")],
+    ["an unpaired high surrogate", () => article("A weekly review of imported trades \uD800 with notes.")],
+    ["an unpaired low surrogate in a post", () => post("A weekly review of imported trades \uDC00 with notes.")],
+    ["NUL in a desk reason", () => xBody(1, { desk: { decision: "ready", reason: "ok\u0000" } })],
+    ["NUL in an image brief", () => xBody(1, { imageBrief: "import screen\u0000 with sample data" })],
+  ])("6: refuses %s with 422 before any storage", async (_name, raw) => {
+    await refused(raw(), /NUL character or an unpaired surrogate/);
+  });
+
+  it("6: keeps a paired surrogate", async () => {
+    expect((await call(article("A weekly review of imported trades \u{1F4C8} with notes."))).status).toBe(201);
+  });
+
+  it("7: the content key ignores invisible characters and keeps combining marks", () => {
+    expect(contentKey("weekly rev͏iew️ of trades")).toBe(contentKey("weekly review of trades"));
+    expect(contentKey("weekly rev⁣iew of trades")).toBe(contentKey("weekly review of trades"));
+    expect(contentKey("किताब")).not.toBe(contentKey("कतब"));
+    expect(contentKey("ガ")).toBe(contentKey("ガ")); // composed and decomposed are one
+  });
+
+  it("7: refuses a near-copy of a draft approved but not yet posted", async () => {
+    expect((await call(xBody(1))).status).toBe(201);
+    Object.assign(db.rows("campaigns")[0]!, { status: "approved", decided_at: at(-DAY).toISOString() });
+    const near = await call(post(`${TOPICS[1]} Today.`, 2));
+    expect(near).toEqual({ status: 409, body: { error: "duplicate: too close to a draft approved in the last 30 days" } });
+    expect(db.rows("hq_intake_receipts")).toHaveLength(1);
+    db.rows("campaigns")[0]!.decided_at = at(-31 * DAY).toISOString();
+    expect((await call(post(`${TOPICS[1]} Today.`, 3))).status).toBe(201);
   });
 });
 

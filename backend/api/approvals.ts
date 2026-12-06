@@ -72,7 +72,7 @@ import { listResearchRecords } from "../src/research/researchHandlers.js";
 import { PostingActionError, isMissingPostingTables, isPostingPlatform, loadPostingPlan, loadResults, recordManualStats, recordVideoPost, removeVideoPost } from "../src/posting/postingRepository.js";
 import { handleEngagement } from "../src/engagement/engagementApi.js";
 import { handleHqHandoff, xPostTextProblem } from "../src/hq/hqHandoff.js";
-import { HQ_INTAKE_MAX_TEXT, handleHqDraftIntake, hqDraftIntakeSwitchedOn, hqTypedEditProblem, isHqTypedAssetType } from "../src/hq/hqDraftIntake.js";
+import { HQ_INTAKE_MAX_TEXT, handleHqDraftIntake, hqDraftIntakeSwitchedOn, hqEditProblem, hqMetadataAfterOwnerEdit, isHqTypedAssetType } from "../src/hq/hqDraftIntake.js";
 import { PAUSE_LOOKBACK_DAYS, loadYieldEvents, queryYieldSummary } from "../src/prospecting/prospectingQueryYield.js";
 import { buildXPostImageCard } from "../src/content/xPostImageCard.js";
 import { durableRenderCapReason } from "../src/video/durableRenderCaps.js";
@@ -864,18 +864,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           badLength();
           return;
         }
-        if (typedHq) {
-          const problem = await hqTypedEditProblem(client, text);
-          if (problem) {
-            res.status(422).json({ error: `Edit not saved: ${problem}.` });
-            return;
-          }
-        }
-        const { data: latest } = await client.from("content_versions").select("version, body, metadata").eq("campaign_asset_id", campaignAssetId).order("version", { ascending: false }).limit(1).maybeSingle();
+        const { data: latest, error: latestError } = await client.from("content_versions").select("version, body, metadata").eq("campaign_asset_id", campaignAssetId).order("version", { ascending: false }).limit(1).maybeSingle();
+        // Without the latest version we cannot tell which checks apply, so nothing is saved.
+        if (latestError) throw latestError;
         const prev = latest as { version: number; body: string; metadata: Record<string, unknown> | null } | null;
         if (prev && prev.body.trim() === text) {
           res.status(200).json({ campaignAssetId, version: prev.version, unchanged: true, draftingNote: findDraftingNote(text) });
           return;
+        }
+        // A signed-intake HQ draft (typed or X) passes the intake's own text checks again.
+        const intakeType = prev?.metadata?.hqIntake;
+        if (typedHq || intakeType) {
+          const problem = await hqEditProblem(client, !typedHq && intakeType === "x_post", text);
+          if (problem) {
+            res.status(422).json({ error: `Edit not saved: ${problem}.` });
+            return;
+          }
         }
         const nextVersion = (prev?.version ?? 0) + 1;
         // Keep where it came from (so it still shows as an HQ draft) but not HQ's draft id: HQ's dedupe matches its own text, not the owner's.
@@ -884,7 +888,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           campaign_asset_id: campaignAssetId,
           version: nextVersion,
           body: text,
-          metadata: { ...keep, ownerEdited: true, editedFromVersion: prev?.version ?? null },
+          metadata: { ...hqMetadataAfterOwnerEdit(keep), ownerEdited: true, editedFromVersion: prev?.version ?? null },
           created_by: "owner_edit",
         });
         if (insertError) throw insertError;
