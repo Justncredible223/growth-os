@@ -72,6 +72,7 @@ import { listResearchRecords } from "../src/research/researchHandlers.js";
 import { PostingActionError, isMissingPostingTables, isPostingPlatform, loadPostingPlan, loadResults, recordManualStats, recordVideoPost, removeVideoPost } from "../src/posting/postingRepository.js";
 import { handleEngagement } from "../src/engagement/engagementApi.js";
 import { handleHqHandoff, xPostTextProblem } from "../src/hq/hqHandoff.js";
+import { handleHqDraftIntake, hqDraftIntakeSwitchedOn, isHqTypedAssetType } from "../src/hq/hqDraftIntake.js";
 import { PAUSE_LOOKBACK_DAYS, loadYieldEvents, queryYieldSummary } from "../src/prospecting/prospectingQueryYield.js";
 import { buildXPostImageCard } from "../src/content/xPostImageCard.js";
 import { durableRenderCapReason } from "../src/video/durableRenderCaps.js";
@@ -741,8 +742,10 @@ function hqNoteFromMetadata(metadata: unknown): { verdict: string; revisionCount
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Only the read-only video-status list is open to the automation token; every approve/reject/edit stays app-token only.
   // HQ handoff has its own token (HQ_HANDOFF_TOKEN) and must run before the app-token check. Reached as /api/hq-handoff via a vercel.json rewrite.
+  // HQ_DRAFT_INTAKE=on (off by default) replaces it with the signed, typed draft intake; see src/hq/hqDraftIntake.ts.
   if (req.query.resource === "hq-handoff") {
-    await handleHqHandoff(req, res, getServiceClient);
+    if (hqDraftIntakeSwitchedOn()) await handleHqDraftIntake(req, res, getServiceClient);
+    else await handleHqHandoff(req, res, getServiceClient);
     return;
   }
   const allowAutomation = req.method === "GET" && req.query.resource === "video-status";
@@ -1007,7 +1010,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const items = await Promise.all(
         ((rows ?? []) as Array<any>)
-          .filter((r) => !posted.has(r.id))
+          // Typed HQ drafts (video packages, calendars, articles) are not posts waiting to go out.
+          .filter((r) => !posted.has(r.id) && !isHqTypedAssetType(r.asset_type))
           .map(async (r) => {
             const { data: v } = await client.from("content_versions").select("body").eq("campaign_asset_id", r.id).order("version", { ascending: false }).limit(1).maybeSingle();
             const campaign = Array.isArray(r.campaigns) ? r.campaigns[0] : r.campaigns;

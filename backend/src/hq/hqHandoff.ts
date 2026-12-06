@@ -221,10 +221,13 @@ export async function storeHqDraft(client: SupabaseClient, draft: HqHandoffDraft
 /** Word overlap at or above this with a waiting draft or a recent post means "the same post again". Same bar as Today's X Post receipt. */
 export const HQ_REPEAT_OVERLAP = REPEAT_OVERLAP;
 
-/** "a draft waiting in Approvals" / "a post from the last 30 days", or null when the text is new enough. Best effort: a failed read admits. */
-export async function findCloseDraft(client: SupabaseClient, text: string, now: Date): Promise<string | null> {
+/**
+ * "a draft waiting in Approvals" / "a post from the last 30 days", or null when the text is new enough. Best effort: a failed read admits,
+ * unless failClosed (the typed intake, hqDraftIntake.ts), where it throws.
+ */
+export async function findCloseDraft(client: SupabaseClient, text: string, now: Date, options: { failClosed?: boolean } = {}): Promise<string | null> {
   try {
-    const { data: waiting } = await client
+    const { data: waiting, error: waitingError } = await client
       .from("campaign_assets")
       .select("id, campaigns!inner(status), content_versions(body, version)")
       .eq("stage", "ready_for_owner")
@@ -236,11 +239,13 @@ export async function findCloseDraft(client: SupabaseClient, text: string, now: 
       if (latest && wordOverlap(text, latest.body) >= HQ_REPEAT_OVERLAP) return "a draft already waiting in Approvals";
     }
     const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
-    const { data: posts } = await client.from("x_own_posts").select("text").gte("created_at", since).limit(300);
+    const { data: posts, error: postsError } = await client.from("x_own_posts").select("text").gte("created_at", since).limit(300);
+    if (options.failClosed && (waitingError || postsError)) throw new Error("duplicate lookup failed");
     for (const p of (posts ?? []) as Array<{ text: string }>) {
       if (wordOverlap(text, p.text) >= HQ_REPEAT_OVERLAP) return "a post from the last 30 days";
     }
-  } catch {
+  } catch (err) {
+    if (options.failClosed) throw err;
     return null;
   }
   return null;
