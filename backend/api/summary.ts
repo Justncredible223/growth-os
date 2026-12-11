@@ -24,7 +24,8 @@ import { buildPostReceipt, type ReceiptItem } from "../src/content/xPostReceipt.
 import { buildXFeedPostStepDeps } from "../src/content/buildXFeedPostStepDeps.js";
 import { SupabaseXFeedPostRunRepository } from "../src/content/xFeedPostRunRepository.js";
 import { getOperatingDate, getScheduleTimezone } from "../src/config/scheduleConfig.js";
-import { computeGrowthLoopSummary, type GrowthLoopPublicationRow, type GrowthLoopConversionRow } from "../src/attribution/growthLoopAnalytics.js";
+import { computeGrowthLoopSummary, homeAttribution, type GrowthLoopPublicationRow } from "../src/attribution/growthLoopAnalytics.js";
+import { loadFunnelRows } from "../src/attribution/funnelRows.js";
 import { summarizeInbound } from "../src/inbound/inboundHandlers.js";
 
 /**
@@ -739,12 +740,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       todaySpendUsd,
       todaysVideoRaw,
       postingPlan,
-      recentConversions,
       recentPublications,
       recentLinkClicks,
-      recentAllConversions,
+      funnelRows,
       recentCostEvents,
-      anyConversionEventEver,
     ] = await Promise.all([
         client.from("signals").select("id", { count: "exact", head: true }).gte("observed_at", startOfToday.toISOString()),
         client.from("opportunities").select("id", { count: "exact", head: true }).eq("status", "open"),
@@ -773,32 +772,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         loadTodaysVideo(client, now).catch(() => null),
         // P0 2026-11-15: the posting plan picks which rendered video Home shows (partly posted videos stay until finished).
         loadPostingPlan(client, now).catch(() => null),
-        // Attribution loop this session closed (see backend/src/attribution/):
-        // FillbookHQ's signup webhook writes here. Surfaced on Home so the
-        // loop is actually visible instead of a table nobody queries.
-        // event_type filter added 2026-09-18 when conversion_events grew
-        // activation/first_trade/first_paid rows alongside signup (see
-        // migration 0035) -- without it, this count would silently inflate
-        // with every non-signup funnel event once FillbookHQ starts
-        // sending them, since the original query counted every row in the
-        // table as a signup.
-        client
-          .from("conversion_events")
-          .select("utm_source, utm_medium, utm_content")
-          .eq("event_type", "signup")
-          .gte("occurred_at", sevenDaysAgo.toISOString()),
         // Growth loop (2026-09-18), Analytics item 4 -- see
         // growthLoopAnalytics.ts's own header comment for exactly what
         // each of these can and cannot honestly claim.
         client.from("content_publications").select("channel, owner_reported_published_at").gte("recorded_at", sevenDaysAgo.toISOString()),
         client.from("link_clicks").select("id", { count: "exact", head: true }).gte("clicked_at", sevenDaysAgo.toISOString()),
-        client.from("conversion_events").select("event_type, utm_source, occurred_at").gte("occurred_at", sevenDaysAgo.toISOString()),
+        // The whole funnel, any age: Home's sign-up card and the report count the same distinct people from it.
+        loadFunnelRows(client),
         selectCostEventsResult(client, "cost_usd", { since: sevenDaysAgo.toISOString() }),
-        // Existence check only (head:true, limit irrelevant) -- has
-        // FillbookHQ's sync EVER delivered anything, any event_type, any
-        // time -- distinguishes "genuinely zero this window" from "never
-        // connected at all." Deliberately NOT scoped to this window.
-        client.from("conversion_events").select("id", { count: "exact", head: true }),
       ]);
 
     const countBy = (rows: Array<Record<string, string>> | null, key: string): Record<string, number> => {
@@ -811,34 +792,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     };
     const totalCostUsd = sumCostUsd(costRows.data ?? []);
 
-    // Ranks by whichever of utm_source/utm_medium is present, per row (a
-    // signup can legitimately have neither -- a direct visit with no UTM
-    // tag -- which is real information, not a data gap, so it's excluded
-    // from the ranking rather than counted as an "unknown" source).
-    const conversionRows = (recentConversions.data ?? []) as Array<{ utm_source: string | null; utm_medium: string | null; utm_content: string | null }>;
-    const sourceCounts = countBy(
-      conversionRows.filter((r) => r.utm_source || r.utm_medium).map((r) => ({ source: (r.utm_source || r.utm_medium)! })),
-      "source",
-    );
-    const topSource = Object.entries(sourceCounts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
-
     const publicationRows: GrowthLoopPublicationRow[] = ((recentPublications.data ?? []) as Array<{ channel: string; owner_reported_published_at: string | null }>).map((r) => ({
       channel: r.channel,
       ownerReportedPublishedAt: r.owner_reported_published_at,
     }));
-    const conversionRowsAllTypes: GrowthLoopConversionRow[] = ((recentAllConversions.data ?? []) as Array<{ event_type: string; utm_source: string | null; occurred_at: string }>).map((r) => ({
-      eventType: r.event_type,
-      utmSource: r.utm_source,
-      occurredAt: r.occurred_at,
-    }));
     const recentCostUsd = sumCostUsd(recentCostEvents.data ?? []);
     const growthLoop = computeGrowthLoopSummary({
       windowDays: 7,
+      now,
       publications: publicationRows,
       linkClickCount: recentLinkClicks.count ?? 0,
-      conversions: conversionRowsAllTypes,
+      conversions: funnelRows,
       contentProductionCostUsd: recentCostUsd,
-      fillbookSyncHasEverDelivered: (anyConversionEventEver.count ?? 0) > 0,
     });
 
     res.status(200).json({
@@ -851,10 +816,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // guarantees Home and Approvals always agree on "how many."
       pendingReview: readyAssetsAwaitingDecision.count ?? 0,
       systemPaused: settings.data?.paused ?? false,
-      attribution: {
-        signupsLast7Days: conversionRows.length,
-        topSource,
-      },
+      attribution: homeAttribution(growthLoop),
       analytics: {
         totalSignals: (signalsBySource.data ?? []).length,
         signalsBySource: countBy(signalsBySource.data as Array<Record<string, string>>, "source"),

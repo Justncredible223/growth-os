@@ -1,6 +1,35 @@
 package com.fillbook.growthos.ui.screens
 
+import org.junit.Assert.assertEquals
 import org.junit.Test
+
+/** Accounts created are never called registrations, and a subscription count is never called paid, whatever the server's age. */
+class AnalyticsFunnelWordsTest {
+    @Test
+    fun `a response with the metric definitions says accounts created and first trade`() {
+        val words = stageWords(hasMetricDefinitions = true)
+        assertEquals("Accounts created", words.accountsTile)
+        assertEquals("accounts created", words.accountsChannel)
+        assertEquals("Activated (first trade)", words.activatedTile)
+        assertEquals("Subscriptions started (not reconciled)", words.subscriptionsTile)
+    }
+
+    @Test
+    fun `an older response keeps its signup and activated words but is not called paid`() {
+        val words = stageWords(hasMetricDefinitions = false)
+        assertEquals("Signups", words.accountsTile)
+        assertEquals("Activated", words.activatedTile)
+        assertEquals("Subscriptions started (not reconciled)", words.subscriptionsTile)
+        assertEquals("subscriptions started", words.subscriptionsChannel)
+    }
+
+    @Test
+    fun `Home never calls accounts created registrations`() {
+        assertEquals("accounts created", homeAccountWords(hasMetricDefinitions = true).many)
+        assertEquals("account created", homeAccountWords(hasMetricDefinitions = true).one)
+        assertEquals("signups", homeAccountWords(hasMetricDefinitions = false).many)
+    }
+}
 
 /**
  * Regression guard for two UX-consistency audit findings (2026-09-07):
