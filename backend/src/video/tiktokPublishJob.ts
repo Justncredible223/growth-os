@@ -5,6 +5,7 @@ import { errorMessage } from "../lib/errorMessage.js";
 import { createTiktokUploadClient, type TiktokUploadClient } from "../signals/adapters/tiktokUploadClient.js";
 import { loadFromSupabase, assertApproved } from "../../scripts/video-factory/loadApprovedScript.js";
 import { videoClaimProblems } from "../content/videoScriptWriter.js";
+import { retiredVideoProblems } from "./retiredVideoClaims.js";
 import { SupabaseVideoPerformanceRepository, type VideoPerformanceRepository } from "../shortform/performanceRepository.js";
 import type { PublishedVideoMetadata } from "../shortform/metadata.js";
 import { OFFICIAL_HANDLE } from "../shortform/types.js";
@@ -158,6 +159,10 @@ export function createPublishTiktokJobHandler(deps: PublishTiktokJobDeps): JobHa
       // with the reason in the error so a human can correct the script.
       const claimProblems = videoClaimProblems(pkg.videoScript);
       if (claimProblems.length > 0) throw new Error(`Blocked: the script has claims Fillbook cannot support (${claimProblems.map((p) => `${p.field} ${p.reason}`).join("; ")}).`);
+      // A render made before an accuracy correction still carries the old claim in its picture or sound (retiredVideoClaims.ts).
+      const { motionScenePlan, tiktokCaption, youtubeTitle, youtubeDescription } = pkg.videoScript;
+      const retired = retiredVideoProblems(motionScenePlan ?? null, [tiktokCaption, youtubeTitle, youtubeDescription]);
+      if (retired.length > 0) throw new Error(`Blocked: made before an accuracy correction, do not post (${retired.join("; ")}).`);
 
       const { data: fileData, error: downloadError } = await deps.client.storage
         .from(STORAGE_BUCKET)

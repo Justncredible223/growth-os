@@ -21,6 +21,25 @@ Keep the same settings if any day is re-recorded, so the videos sound like one v
 
 Each line is one beat, followed by a [pause] tag: this voice pauses inside a line about as long as between lines, so without the tag the cut is a guess. If a recording still will not cut (the split check reports FAIL), generate that video one line at a time and save the parts as <planId>-1.mp3 to -9.mp3 in assets/voice/ instead (explain-04, explain-17 and explain-20 were made that way on 2026-10-17).
 
+## Recordings that no longer match (2026-11-28)
+
+These parts in `backend/scripts/video-factory/assets/voice/` speak an earlier line. They are never played, and a video that needs one is held until the current line is recorded (`STALE_VOICE_PARTS` in `backend/src/shortform/explainers.ts`). No new recording has been made or paid for.
+
+| Part | Why |
+|---|---|
+| `explain-01-copy-trading-risk-5` and `-7` | Daily loss limit on every account |
+| `explain-06-drawdown-vs-loss-limit-4` to `-7` | Two limits on every funded account |
+| `after-hook-01-drawdown-vs-loss-limit-1` | Two limits on every account. New line: "Trading limits vary by firm and account type, so which one is closest on your account today?" |
+| `explain-13-profit-target-4` | Profit target needed before every payout or pass |
+| `explain-18-near-the-target-4` | Target needed to pass every evaluation |
+| `explain-19-trailing-floor-2` | What most firms do after a breach |
+| `explain-19-trailing-floor-4` and `-5` | Trailing floor that never moves down |
+| `explain-02-consistency-rule-4` | Consistency rule described as capping one day's share on every account. New line: "Some prop firm accounts have consistency rules that limit how much of your total profit can come from a single trading day." |
+| `explain-08-edge-score-4` and `-5` | Edge Score wording changed after recording |
+| `daily-02-orb-setup-1` | Reports wording changed after recording |
+
+"After the trade" videos affected: after-01 plays beat 4 in place of beat 7; after-19 plays beat 6 in place of beat 2; after-06 and after-hook-01 are held, because no accurate recorded teaching line is left for them. explain-02 is held; its cut (after-hook-04) never plays beat 4 and stays offered. 19 videos are offered.
+
 ## The order
 
 | Day | File name | Video |
@@ -31,7 +50,7 @@ Each line is one beat, followed by a [pause] tag: this voice pauses inside a lin
 | 4 | `explain-03-moving-stops.mp3` | What moving your stop loss actually costs |
 | 5 | `explain-04-time-of-day.mp3` | Your best and worst time of day to trade |
 | 6 | `strategy-04-vwap-pullback.mp3` | VWAP pullback strategy explained |
-| 7 | `explain-06-drawdown-vs-loss-limit.mp3` | Drawdown buffer vs daily loss limit on a funded account |
+| 7 | `explain-06-drawdown-vs-loss-limit.mp3` | Drawdown buffer and daily loss limit on a sample account |
 | 8 | `explain-07-one-day-carries-month.mp3` | When one trading day carries your whole month |
 | 9 | `strategy-06-break-and-retest.mp3` | Break and retest strategy explained |
 | 10 | `explain-08-edge-score.mp3` | One score for how you trade, and what drags it down |
@@ -69,11 +88,11 @@ But it was tagged oversized on both. [pause]
 
 Copying one trade to two accounts copies the risk as well as the reward. [pause]
 
-Each account has its own loss limit, so one loss can fit one account and break another. [pause]
+Trading limits vary by firm and account type. [pause]
 
 The trap is sizing for the account with the most room, when the one with the least room sets the safe size. [pause]
 
-Before copying a trade, check each account's buffer and today's loss limit. [pause]
+Before copying a trade, check each account's buffer and any daily loss limit it has. [pause]
 
 Fillbook's calendar shows each red day. [pause]
 
@@ -91,7 +110,7 @@ The firm's consistency cap is 40%. [pause]
 
 So that day is over the cap. [pause]
 
-A consistency rule caps how much of your total profit any single day is allowed to make. [pause]
+Some prop firm accounts have consistency rules that limit how much of your total profit can come from a single trading day. [pause]
 
 Firms use it to tell steady trading apart from one big day that carried the account. [pause]
 
@@ -200,7 +219,7 @@ Tag VWAP trades on trend days and range days separately, and the two groups tell
 Do you trade the first pullback to VWAP?
 ```
 
-## Day 7: Drawdown buffer vs daily loss limit on a funded account
+## Day 7: Drawdown buffer and daily loss limit on a sample account
 
 File name: `explain-06-drawdown-vs-loss-limit.mp3`
 
@@ -211,13 +230,13 @@ Its drawdown buffer is just $690. [pause]
 
 But today's loss limit still shows $1,200. [pause]
 
-A funded account has two limits: the room above the drawdown floor, and a daily loss limit that resets. [pause]
+Trading limits vary by firm and account type. [pause]
 
-Whichever of the two is smaller is the one that actually limits how much you can lose today. [pause]
+Where both limits apply, the smaller of the two is the one that limits how much you can lose today. [pause]
 
-The trap is watching only the daily limit, which can still show room after the buffer is nearly gone. [pause]
+Where a daily limit applies, watching only that limit can hide a buffer that is nearly gone. [pause]
 
-Before the open, write down the buffer and today's loss limit, and treat the smaller one as your limit. [pause]
+Before the open, write down the buffer and any daily loss limit, and treat the smallest as your limit. [pause]
 
 Fillbook's rules page shows both limits. [pause]
 
@@ -451,7 +470,7 @@ That is 84% of the way. [pause]
 
 But $1,484 is still to go. [pause]
 
-A profit target is the amount an account has to make before a payout or a pass. [pause]
+Payout eligibility depends on the firm's account rules. [pause]
 
 The last part of a target is often the hardest, because every trade starts to feel decisive. [pause]
 
@@ -643,7 +662,7 @@ $2,940 made against a $3,000 target. [pause]
 
 But the target still isn't reached. [pause]
 
-An evaluation counts the target as reached or not, so almost there still means not yet. [pause]
+Passing depends on the firm's account rules. [pause]
 
 Close to the line, one trade starts to feel like the whole evaluation. [pause]
 
@@ -663,13 +682,13 @@ File name: `explain-19-trailing-floor.mp3`
 ```
 The floor is breached. $60 below. [pause]
 
-Below it, most firms close the account. [pause]
+What happens next varies by firm. [pause]
 
 Yet Account Health reads 45 of 100. [pause]
 
-A trailing drawdown floor follows your peak balance up, and it never comes back down. [pause]
+Trailing drawdown behavior depends on the firm's calculation rules. [pause]
 
-So after a big winning day the floor rises with it, and your room to lose can shrink. [pause]
+After a big winning day, a trailing floor can rise, and your room to lose can shrink. [pause]
 
 The trap is watching the balance, which can be up while the distance to the floor is small. [pause]
 

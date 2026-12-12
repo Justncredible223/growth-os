@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseVideoRenderMetadata, type VideoRenderMetadataJson } from "./videoStatusHandlers.js";
 import { youtubeNextAllowedAt } from "../posting/postingPlan.js";
 import { containsUnverifiedClaim } from "../content/xReplyGuardrails.js";
+import { RETIRED_VIDEO_NOTICE, retiredVideoProblems, storedPlanRef, type StoredPlanRef } from "./retiredVideoClaims.js";
 
 /**
  * The Metricool package for one finished render (team decision 2026-11-14, Claude + ChatGPT; Metricool posting policy,
@@ -57,6 +58,8 @@ export function buildMetricoolPackage(input: {
   mediaUrlExpiresAt: string;
   /** When YouTube may be posted again (ISO), or null/absent when it may be now (one YouTube post per 48 hours). */
   youtubeBlockedUntil?: string | null;
+  /** The plan the video was made from, as stored with its script; null or absent for a video not made from a catalog plan. */
+  motionScenePlan?: StoredPlanRef | null;
 }): MetricoolPackage {
   const { metadata: m } = input;
   const tags = m.hashtags.slice(0, MAX_HASHTAGS).map((t) => t.replace(/^#/, ""));
@@ -102,7 +105,9 @@ export function buildMetricoolPackage(input: {
     const problem = text ? containsUnverifiedClaim(text) : null;
     return problem ? [`${field} ${problem.reason}`] : [];
   });
+  const retired = retiredVideoProblems(input.motionScenePlan ?? null, claimTexts.map(([, text]) => text));
   const checks = [
+    { check: retired.length ? `${RETIRED_VIDEO_NOTICE} Made before an accuracy correction, do not post: ${retired.join("; ")}` : "Not made from a held or since-corrected script", ok: retired.length === 0 },
     { check: claimProblems.length ? `No claims Fillbook cannot support: ${claimProblems.join("; ")}` : "No claims Fillbook cannot support (real-time sync, funded or payout promises, risk-free, partnership)", ok: claimProblems.length === 0 },
     { check: "TikTok caption says the figures are demo data", ok: /demo (account )?data|sample/i.test(m.tiktokCaption) },
     { check: "YouTube description says the figures are demo data", ok: /demo data|sample (fillbook )?account/i.test(m.youtubeDescription) },
@@ -175,7 +180,8 @@ export async function getMetricoolPackage(client: SupabaseClient, videoRenderId:
     .eq("campaign_asset_id", r.campaign_asset_id)
     .order("version", { ascending: false })
     .limit(1);
-  const metadata = parseVideoRenderMetadata((versions as Array<{ metadata: unknown }> | null)?.[0]?.metadata, r.campaign_asset_id);
+  const rawMetadata = (versions as Array<{ metadata: unknown }> | null)?.[0]?.metadata;
+  const metadata = parseVideoRenderMetadata(rawMetadata, r.campaign_asset_id);
   if (!metadata) throw new MetricoolPackageError(`Render ${videoRenderId} has no captions stored, so no package can be built.`);
 
   // P2 2026-11-15: fingerprint the file from its storage metadata (ETag and size) instead of downloading the whole MP4 on every tap; a
@@ -197,6 +203,7 @@ export async function getMetricoolPackage(client: SupabaseClient, videoRenderId:
     mediaUrl: signed.signedUrl,
     mediaUrlExpiresAt: new Date(now.getTime() + MEDIA_URL_TTL_SECONDS * 1000).toISOString(),
     youtubeBlockedUntil,
+    motionScenePlan: storedPlanRef(rawMetadata),
   });
 }
 

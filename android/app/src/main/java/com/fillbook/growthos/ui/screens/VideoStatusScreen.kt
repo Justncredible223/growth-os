@@ -907,7 +907,8 @@ private fun VideoRenderCard(
             Text("${seconds.toInt()}s video", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
             Spacer(Modifier.height(6.dp))
         }
-        render.error?.let { error ->
+        // The server repeats the retired notice in `error` for older app versions; here it is shown once, above Download.
+        render.error?.takeIf { it != render.retiredNotice }?.let { error ->
             Text(error, style = MaterialTheme.typography.bodySmall, color = Danger, maxLines = 4)
             Spacer(Modifier.height(6.dp))
         }
@@ -1001,6 +1002,10 @@ private fun VideoRenderCard(
         }
         if (render.status == "ready") {
             Spacer(Modifier.height(10.dp))
+            render.retiredNotice?.let { notice ->
+                Text(notice, style = MaterialTheme.typography.titleSmall, color = Danger)
+                Spacer(Modifier.height(6.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryButton(text = "Download", onClick = onDownload, enabled = !downloading, busy = downloading, modifier = Modifier.weight(1f))
                 SecondaryButton(text = "Share", onClick = onShare, enabled = alreadyDownloaded)

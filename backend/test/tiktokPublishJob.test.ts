@@ -139,6 +139,22 @@ describe("createPublishTiktokJobHandler", () => {
     expect(uploadVideoToInbox).not.toHaveBeenCalled();
   });
 
+  it("blocks before any upload when the render was made before an accuracy correction", async () => {
+    const fake = makeFake();
+    (fake.tables.content_versions![0] as any).metadata = { videoScript: { ...VIDEO_SCRIPT, motionScenePlan: { scenePlanId: "after-19-trailing-floor", scenePlanHash: "0".repeat(64) } } };
+    const uploadVideoToInbox = vi.fn();
+    const deps: PublishTiktokJobDeps = {
+      client: withStorage(fake, async () => ({ data: fakeBlob(), error: null })),
+      uploadClient: { uploadVideoToInbox } as unknown as TiktokUploadClient,
+      performanceRepo: new InMemoryVideoPerformanceRepository(),
+      auditSink: vi.fn().mockResolvedValue(undefined),
+    };
+
+    await expect(createPublishTiktokJobHandler(deps)(makeJob({ videoRenderId: "render-1" }))).rejects.toThrow(/accuracy correction, do not post.*after-19-trailing-floor/);
+    expect(uploadVideoToInbox).not.toHaveBeenCalled();
+    expect((fake.tables.platform_publications ?? [])[0]).toMatchObject({ status: "failed" });
+  });
+
   it("marks the publication failed and rethrows when the upload fails", async () => {
     const fake = makeFake();
     const client = withStorage(fake, async () => ({ data: fakeBlob(), error: null }));

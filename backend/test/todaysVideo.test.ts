@@ -28,7 +28,7 @@ describe("the daily video's state for the Home card", () => {
   it("is 'drafting' while a request is queued or running, ahead of anything else", () => {
     const v = describeTodaysVideo(input({ pendingTitles: [THESIS], latest: { thesis: "x", status: "approved", createdAt: START } }));
     expect(v.state).toBe("drafting");
-    expect(v.title).toBe("After the trade: trailing drawdown explained: how the floor moves");
+    expect(v.title).toBe("After the trade: trailing drawdown and your distance to the floor");
     expect(v.day).toBe(dailyPosition("after-19-trailing-floor") + 1);
   });
 
@@ -73,7 +73,7 @@ describe("the daily video's state for the Home card", () => {
   it("does not call an earlier day's fully posted video today's", () => {
     const v = describeTodaysVideo(input({ latest: { thesis: THESIS, status: "approved", createdAt: "2026-10-03T13:00:00.000Z" }, render: { status: "ready", error: null }, platformsPosted: ["tiktok", "youtube_shorts", "instagram"] }));
     expect(v.state).toBe("none");
-    expect(v.detail).toContain("Last video: After the trade: trailing drawdown explained: how the floor moves");
+    expect(v.detail).toContain("Last video: After the trade: trailing drawdown and your distance to the floor");
   });
 
   it("still shows an earlier day's video that is rendered but not posted yet", () => {
